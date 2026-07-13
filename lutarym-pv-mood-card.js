@@ -46,15 +46,9 @@ const I18N = {
     gridDrawSub: 'From the utility',
     gridBalancedLabel: 'Grid',
     gridBalancedSub: 'Balanced',
-    statusNight: '🌙 No solar production — the system is asleep.',
-    statusSad: '🌧️ Not enough sun — the system is waiting for better weather.',
-    statusAwake: '☀️ The sun is out — we\u2019re producing power!',
-    statusHappy: '😄 Strong solar production — what a great day!',
-    statusLaughing: '🎉 Full power ahead! The sun is beaming!',
     autarkyNone: 'No solar power right now — power is being drawn from the grid.',
     autarkyFull: 'Fully self-sufficient right now — no grid draw.',
     autarkyPartial: '{pct}% of current demand is covered by solar power.',
-    timestamp: 'As of {time}',
     editorEntityPv: 'PV power entity (required)',
     editorEntitySmartmeter: 'Smart meter entity (optional, negative = feed-in)',
     editorEntityWallbox: 'Wallbox power entity (optional)',
@@ -99,15 +93,9 @@ const I18N = {
     gridDrawSub: 'Vom Netzbetreiber',
     gridBalancedLabel: 'Netz',
     gridBalancedSub: 'Ausgeglichen',
-    statusNight: '🌙 Keine Solarproduktion – die Anlage schläft.',
-    statusSad: '🌧️ Zu wenig Sonne – die Anlage wartet auf besseres Wetter.',
-    statusAwake: '☀️ Die Sonne scheint – wir produzieren Strom!',
-    statusHappy: '😄 Starke Solarproduktion – ein schöner Tag!',
-    statusLaughing: '🎉 Volle Kraft voraus! Die Sonne lacht!',
     autarkyNone: 'Aktuell kein Solarstrom – Strom wird aus dem Netz bezogen.',
     autarkyFull: 'Aktuell autark – kein Strombezug aus dem Netz.',
     autarkyPartial: '{pct}% des Strombedarfs wird gerade durch Solarstrom gedeckt.',
-    timestamp: 'Stand: {time} Uhr',
     editorEntityPv: 'PV-Leistung-Entity (Pflicht)',
     editorEntitySmartmeter: 'Smart-Meter-Entity (optional, negativ = Einspeisung)',
     editorEntityWallbox: 'Wallbox-Leistung-Entity (optional)',
@@ -385,11 +373,7 @@ class LutarymPvMoodCard extends HTMLElement {
     letter-spacing:0.08em; text-transform:uppercase;
     color:#e07800; line-height:1.2;
   }
-  .status-msg {
-    font-size:0.88em; font-weight:700;
-    letter-spacing:0.01em; line-height:1.4;
-    transition: color 1.5s ease;
-  }
+
 
   .stat-row { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
   .stat {
@@ -409,7 +393,6 @@ class LutarymPvMoodCard extends HTMLElement {
   .c-sun  { color:#d4860a; } .c-grid { color:#28a745; }
   .c-draw { color:#d4700a; } .c-wb   { color:#c0460a; }
   .c-dim  { color:#aaa;    }
-  .ts { font-size:0.58em; color:#bbb; }
 
   .autarky-banner {
     display: flex;
@@ -696,7 +679,6 @@ class LutarymPvMoodCard extends HTMLElement {
 
     <div class="info-col">
       <div class="title" id="title-el"></div>
-      <div class="status-msg" id="status-msg"></div>
       <div class="stat-row">
         <div class="stat">
           <div class="icon">&#x2600;&#xFE0F;</div>
@@ -721,7 +703,6 @@ class LutarymPvMoodCard extends HTMLElement {
         <span class="ab-icon" id="autarky-icon">&#x2139;&#xFE0F;</span>
         <span id="autarky-text">&#x2013;</span>
       </div>
-      <div class="ts" id="ts"></div>
     </div>
   </div>
 </div>
@@ -795,17 +776,11 @@ class LutarymPvMoodCard extends HTMLElement {
     this._updateRaySpeed(state);
     this._updateStats(pvW, feedIn, gridDraw, wallboxW);
     this._updateAutarky(pvW, feedIn, gridDraw);
-    this._updateStatus(state);
     this._updateCardBg(state);
     this._renderStaticLabels();
 
     const ti = this.shadowRoot.getElementById('title-el');
     if (ti) ti.textContent = this._config.title || t(hass, 'defaultTitle');
-    const ts = this.shadowRoot.getElementById('ts');
-    if (ts) {
-      const time = new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      ts.textContent = t(hass, 'timestamp', { time });
-    }
   }
 
   _showCharacter(state) {
@@ -964,21 +939,6 @@ class LutarymPvMoodCard extends HTMLElement {
       text.textContent = t(hass, 'autarkyPartial', { pct });
       banner.classList.add('ab-partial');
     }
-  }
-
-  _updateStatus(state) {
-    const hass = this._hass;
-    const el = this.shadowRoot.getElementById('status-msg');
-    if (!el) return;
-    const map = {
-      night:    [t(hass, 'statusNight'),    '#8899bb'],
-      sad:      [t(hass, 'statusSad'),      '#7a9ab5'],
-      awake:    [t(hass, 'statusAwake'),    '#c08000'],
-      happy:    [t(hass, 'statusHappy'),    '#28a745'],
-      laughing: [t(hass, 'statusLaughing'), '#d4700a'],
-    };
-    const [text,color] = map[state];
-    el.textContent=text; el.style.color=color;
   }
 
   _updateCardBg(state) {
