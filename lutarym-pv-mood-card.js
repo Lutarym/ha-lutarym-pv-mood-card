@@ -1102,6 +1102,52 @@ class LutarymPvMoodCardEditor extends HTMLElement {
     return wrap;
   }
 
+  // Entity field with an explicit enable/disable checkbox instead of
+  // relying on the entity picker's own (often unreliable) clear button.
+  // Unchecking immediately clears the config value, guaranteeing the
+  // entity can always be removed again.
+  _toggleableEntityRow(label, field, value) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row toggle-entity-row';
+
+    const header = document.createElement('div');
+    header.className = 'toggle-header';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = !!value;
+    const labelEl = document.createElement('label');
+    labelEl.textContent = label;
+    header.appendChild(checkbox);
+    header.appendChild(labelEl);
+    wrap.appendChild(header);
+
+    const selectorWrap = document.createElement('div');
+    selectorWrap.className = 'toggle-entity-selector';
+    selectorWrap.style.display = value ? '' : 'none';
+    const selector = document.createElement('ha-selector');
+    selector.hass = this._hass;
+    selector.selector = { entity: {} };
+    selector.value = value ?? '';
+    selector.addEventListener('value-changed', ev => {
+      ev.stopPropagation();
+      this._onChange(field, ev.detail.value);
+    });
+    selectorWrap.appendChild(selector);
+    wrap.appendChild(selectorWrap);
+
+    checkbox.addEventListener('change', ev => {
+      if (ev.target.checked) {
+        selectorWrap.style.display = '';
+      } else {
+        selectorWrap.style.display = 'none';
+        selector.value = '';
+        this._onChange(field, null); // reliably clears the entity, whatever the picker's own state
+      }
+    });
+
+    return wrap;
+  }
+
   _sideBySide(...rows) {
     const wrap = document.createElement('div');
     wrap.className = 'row-pair';
@@ -1131,6 +1177,11 @@ class LutarymPvMoodCardEditor extends HTMLElement {
         .mood-table-grid td { padding: 3px 0; }
         .mood-label { color: var(--primary-text-color); white-space: nowrap; }
         .mood-range { color: var(--secondary-text-color); text-align: right; font-variant-numeric: tabular-nums; }
+        .toggle-entity-row { gap: 6px; }
+        .toggle-header { display: flex; align-items: center; gap: 8px; }
+        .toggle-header input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; flex-shrink: 0; }
+        .toggle-header label { margin: 0; cursor: pointer; }
+        .toggle-entity-selector { margin-left: 24px; }
         .row-pair { display: flex; gap: 16px; }
         .row-pair > .row { flex: 1; min-width: 0; }
       </style>
@@ -1138,10 +1189,10 @@ class LutarymPvMoodCardEditor extends HTMLElement {
     `;
     const form = this.querySelector('.form');
 
-    form.appendChild(this._entityRow(t(hass, 'editorEntityPv'), 'entity_pv', cfg.entity_pv));
-    form.appendChild(this._entityRow(t(hass, 'editorEntitySmartmeter'), 'entity_smartmeter', cfg.entity_smartmeter));
-    form.appendChild(this._entityRow(t(hass, 'editorEntityWallbox'), 'entity_wallbox', cfg.entity_wallbox));
-    form.appendChild(this._entityRow(t(hass, 'editorEntityBattery'), 'entity_battery', cfg.entity_battery));
+    form.appendChild(this._toggleableEntityRow(t(hass, 'editorEntityPv'), 'entity_pv', cfg.entity_pv));
+    form.appendChild(this._toggleableEntityRow(t(hass, 'editorEntitySmartmeter'), 'entity_smartmeter', cfg.entity_smartmeter));
+    form.appendChild(this._toggleableEntityRow(t(hass, 'editorEntityWallbox'), 'entity_wallbox', cfg.entity_wallbox));
+    form.appendChild(this._toggleableEntityRow(t(hass, 'editorEntityBattery'), 'entity_battery', cfg.entity_battery));
     form.appendChild(this._textRow(t(hass, 'editorTitle'), 'title', cfg.title, t(hass, 'defaultTitle')));
 
     form.appendChild(this._sideBySide(

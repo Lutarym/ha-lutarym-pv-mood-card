@@ -73,6 +73,11 @@ remaining ones filling the row. `entity_battery` auto-detects its unit:
 a `%` sensor is shown as a state-of-charge percentage, anything else is
 treated as a power sensor (charging/discharging) like the other stats.
 
+Each entity field in the editor has its own enable/disable checkbox —
+unchecking it reliably clears the entity (rather than relying on the
+entity picker's own clear button), and re-checking it reveals an empty
+picker ready for a new selection.
+
 ## Sizing
 
 The card fills whatever width and height it's given — the sun/cloud
