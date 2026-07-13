@@ -1,0 +1,978 @@
+/**
+ * lutarym-pv-mood-card.js
+ * Lovelace Custom Card — animated PV "mood" character
+ *
+ * Shows an animated sun/cloud character whose mood reflects current solar
+ * production (sleeping at night, sad under a cloud with little sun, awake,
+ * happy, or laughing at high output), plus live stats for solar power,
+ * grid feed-in/draw, an optional wallbox, and a self-sufficiency banner.
+ *
+ * INSTALLATION
+ *   1. Copy the file to /config/www/lutarym-pv-mood-card.js
+ *   2. Settings > Dashboards > Resources > Add resource:
+ *        URL:  /local/lutarym-pv-mood-card.js
+ *        Type: JavaScript Module
+ *   3. Clear your browser cache (Ctrl+F5)
+ *
+ * CONFIGURATION
+ *   type: custom:lutarym-pv-mood-card
+ *   entity_pv: sensor.pv_total                  # REQUIRED (W or kW)
+ *   entity_smartmeter: sensor.grid_power          # optional (W or kW; negative = feed-in)
+ *   entity_wallbox: sensor.wallbox_power           # optional (W or kW)
+ *   title: Our Solar System                          # optional
+ *   pv_max_watt: 10000                                # optional, your system's peak power in W (default 10000)
+ */
+
+// ── Simple i18n helper (falls back to English) ─────────────────────────
+
+const I18N = {
+  en: {
+    defaultTitle: 'Our Solar System',
+    solarNowLabel: 'Solar now',
+    solarNowSub: 'Power from the roof',
+    wallboxLabel: 'Wallbox',
+    wallboxCharging: 'Car charging',
+    wallboxNotCharging: 'Not charging',
+    gridFeedInLabel: 'Feed-in',
+    gridFeedInSub: 'Surplus to the grid',
+    gridDrawLabel: 'Grid draw',
+    gridDrawSub: 'From the utility',
+    gridBalancedLabel: 'Grid',
+    gridBalancedSub: 'Balanced',
+    statusNight: '🌙 No solar production — the system is asleep.',
+    statusSad: '🌧️ Not enough sun — the system is waiting for better weather.',
+    statusAwake: '☀️ The sun is out — we\u2019re producing power!',
+    statusHappy: '😄 Strong solar production — what a great day!',
+    statusLaughing: '🎉 Full power ahead! The sun is beaming!',
+    autarkyNone: 'No solar power right now — power is being drawn from the grid.',
+    autarkyFull: 'Fully self-sufficient right now — no grid draw.',
+    autarkyPartial: '{pct}% of current demand is covered by solar power.',
+    timestamp: 'As of {time}',
+    editorEntityPv: 'PV power entity (required)',
+    editorEntitySmartmeter: 'Smart meter entity (optional, negative = feed-in)',
+    editorEntityWallbox: 'Wallbox power entity (optional)',
+    editorTitle: 'Title',
+    editorTitleHint: 'Optional — default: {title}',
+    editorPvMax: 'System peak power (W)',
+    editorPvMaxHint: 'Used to scale the character\u2019s mood (sleepy → laughing). Set this to your system\u2019s actual peak power.',
+    cardName: 'PV Mood by Lutarym',
+    cardDescription: 'Animated sun/cloud character whose mood reflects solar production, plus live stats for PV, grid, wallbox, and self-sufficiency.',
+    entityPvMissing: '"entity_pv" is required.',
+  },
+  de: {
+    defaultTitle: 'Unsere Solaranlage',
+    solarNowLabel: 'Solar aktuell',
+    solarNowSub: 'Strom vom Dach',
+    wallboxLabel: 'Wallbox',
+    wallboxCharging: 'Auto lädt',
+    wallboxNotCharging: 'Kein Ladevorgang',
+    gridFeedInLabel: 'Einspeisung',
+    gridFeedInSub: 'Überschuss ins Netz',
+    gridDrawLabel: 'Netzbezug',
+    gridDrawSub: 'Vom Netzbetreiber',
+    gridBalancedLabel: 'Netz',
+    gridBalancedSub: 'Ausgeglichen',
+    statusNight: '🌙 Keine Solarproduktion – die Anlage schläft.',
+    statusSad: '🌧️ Zu wenig Sonne – die Anlage wartet auf besseres Wetter.',
+    statusAwake: '☀️ Die Sonne scheint – wir produzieren Strom!',
+    statusHappy: '😄 Starke Solarproduktion – ein schöner Tag!',
+    statusLaughing: '🎉 Volle Kraft voraus! Die Sonne lacht!',
+    autarkyNone: 'Aktuell kein Solarstrom – Strom wird aus dem Netz bezogen.',
+    autarkyFull: 'Aktuell autark – kein Strombezug aus dem Netz.',
+    autarkyPartial: '{pct}% des Strombedarfs wird gerade durch Solarstrom gedeckt.',
+    timestamp: 'Stand: {time} Uhr',
+    editorEntityPv: 'PV-Leistung-Entity (Pflicht)',
+    editorEntitySmartmeter: 'Smart-Meter-Entity (optional, negativ = Einspeisung)',
+    editorEntityWallbox: 'Wallbox-Leistung-Entity (optional)',
+    editorTitle: 'Titel',
+    editorTitleHint: 'Optional — Standard: {title}',
+    editorPvMax: 'Anlagen-Spitzenleistung (W)',
+    editorPvMaxHint: 'Bestimmt die Stimmungsskala des Charakters (verschlafen → lachend). Auf die tatsächliche Spitzenleistung deiner Anlage einstellen.',
+    cardName: 'PV Mood by Lutarym',
+    cardDescription: 'Animierter Sonne/Wolke-Charakter, dessen Stimmung die Solarproduktion widerspiegelt, plus Live-Werte für PV, Netz, Wallbox und Autarkie.',
+    entityPvMissing: 'Pflichtfeld "entity_pv" fehlt.',
+  },
+};
+
+function lutarymLang(hass) {
+  const raw = (hass && hass.language) || (typeof navigator !== 'undefined' ? navigator.language : 'en') || 'en';
+  return raw.toLowerCase().startsWith('de') ? 'de' : 'en';
+}
+
+function t(hass, key, vars) {
+  const dict = I18N[lutarymLang(hass)] || I18N.en;
+  let str = dict[key] ?? I18N.en[key] ?? key;
+  if (vars) Object.keys(vars).forEach(k => { str = str.replace(`{${k}}`, vars[k]); });
+  return str;
+}
+
+// ── Main card ────────────────────────────────────────────────────────────
+
+class LutarymPvMoodCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._blinkTimer = null;
+    this._state = 'night';
+  }
+
+  setConfig(config) {
+    if (!config.entity_pv) throw new Error(t(this._hass, 'entityPvMissing'));
+    this._config = {
+      entity_pv:         config.entity_pv,
+      entity_smartmeter: config.entity_smartmeter || null,
+      entity_wallbox:    config.entity_wallbox || null,
+      title:             config.title || null, // null = use the default title (language-dependent)
+      pv_max_watt:       config.pv_max_watt || 10000,
+    };
+    this._buildDOM();
+    this._startBlink();
+  }
+
+  set hass(hass) { this._hass = hass; this._update(); }
+  connectedCallback()    { this._startBlink(); }
+  disconnectedCallback() { if (this._blinkTimer) clearInterval(this._blinkTimer); }
+
+  static getConfigElement() {
+    return document.createElement('lutarym-pv-mood-card-editor');
+  }
+
+  static getStubConfig() {
+    return {
+      entity_pv: 'sensor.pv_total',
+      entity_smartmeter: 'sensor.grid_power',
+      entity_wallbox: 'sensor.wallbox_power',
+      pv_max_watt: 10000,
+    };
+  }
+
+  getCardSize() { return 4; }
+
+  _val(id) {
+    if (!id || !this._hass) return null;
+    const s = this._hass.states[id];
+    if (!s) return null;
+    const num = parseFloat(s.state);
+    if (isNaN(num)) return null;
+    // If the entity's unit is kW/kWh, convert to Watt
+    const unit = (s.attributes && s.attributes.unit_of_measurement) || '';
+    if (unit.toLowerCase().startsWith('kw')) return num * 1000;
+    return num;
+  }
+  _fmt(w) {
+    if (w === null || isNaN(w)) return '–';
+    return Math.abs(w) >= 1000
+      ? (w / 1000).toFixed(2) + ' kW'
+      : Math.round(w) + ' W';
+  }
+  _calcState(pvW) {
+    if (!pvW || isNaN(pvW)) return 'night';
+    const pct = pvW / this._config.pv_max_watt;
+    if (pct < 0.001) return 'night';   // < 0.1% of pv_max → night
+    if (pct < 0.05)  return 'sad';     // < 5%   → sad cloud
+    if (pct < 0.30)  return 'awake';   // < 30%  → awake sun
+    if (pct < 0.65)  return 'happy';   // < 65%  → happy sun
+    return 'laughing';                  // ≥ 65%  → laughing sun
+  }
+
+  _buildDOM() {
+    this.shadowRoot.innerHTML = `
+<style>
+  :host { display: block; font-family:'Segoe UI',Roboto,sans-serif; }
+
+  .card {
+    border-radius: 22px;
+    padding: 20px 18px 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.12);
+    transition: background 2s ease, box-shadow 2s ease;
+    background: linear-gradient(160deg,#ffffff 0%,#f5f9ff 100%);
+    color: #1a1a2e;
+  }
+  .card.state-happy {
+    background: linear-gradient(160deg,#fffdf0 0%,#fff8dc 100%);
+    box-shadow: 0 4px 32px rgba(255,180,0,0.18);
+  }
+  .card.state-laughing {
+    background: linear-gradient(160deg,#fffae8 0%,#fff3b0 100%);
+    box-shadow: 0 4px 40px rgba(255,150,0,0.28);
+  }
+  .card.state-night {
+    background: linear-gradient(160deg,#f0f4ff 0%,#e8eeff 100%);
+  }
+  .card.state-sad {
+    background: linear-gradient(160deg,#f0f5ff 0%,#e4eef8 100%);
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    gap: 18px;
+    align-items: center;
+  }
+
+  .sun-col {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+  }
+  .char-wrap {
+    position: relative;
+    width: 196px;
+    height: 220px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .char-svg { overflow: visible; position: relative; z-index: 2; }
+
+  .sun-glow {
+    position: absolute;
+    border-radius: 50%;
+    top: 50%; left: 50%;
+    transform: translate(-50%,-50%);
+    pointer-events: none;
+    transition: width 2s ease, height 2s ease, background 2s ease;
+    z-index: 0;
+  }
+
+  .particles { position:absolute; inset:0; pointer-events:none; z-index:1; }
+  .particle {
+    position: absolute;
+    border-radius: 50%;
+    opacity: 0;
+    animation: float-out var(--dur,2.5s) ease-out infinite var(--delay,0s);
+  }
+  @keyframes float-out {
+    0%   { transform:translate(0,0) scale(1);                  opacity:0.85; }
+    100% { transform:translate(var(--tx),var(--ty)) scale(0);  opacity:0;    }
+  }
+
+  .info-col { display:flex; flex-direction:column; gap:10px; min-width:0; }
+
+  .title {
+    font-size:1rem; font-weight:800;
+    letter-spacing:0.08em; text-transform:uppercase;
+    color:#e07800; line-height:1.2;
+  }
+  .status-msg {
+    font-size:0.88rem; font-weight:700;
+    letter-spacing:0.01em; line-height:1.4;
+    transition: color 1.5s ease;
+  }
+
+  .stat-row { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .stat {
+    background:#f0f4ff; border-radius:14px;
+    padding:10px 6px 8px; text-align:center;
+    border:1px solid #e0e8ff;
+    transition: background 1.5s ease, border-color 1.5s ease;
+  }
+  .card.state-happy   .stat,
+  .card.state-laughing .stat { background:#fff8e0; border-color:#ffe08a; }
+
+  .stat .icon { font-size:1.4rem; line-height:1; }
+  .stat .lbl  { font-size:0.6rem;  color:#888; margin:3px 0 2px; letter-spacing:0.06em; text-transform:uppercase; }
+  .stat .val  { font-size:1.05rem; font-weight:800; }
+  .stat .sub  { font-size:0.62rem; color:#999; margin-top:2px; line-height:1.3; }
+
+  .c-sun  { color:#d4860a; } .c-grid { color:#28a745; }
+  .c-draw { color:#d4700a; } .c-wb   { color:#c0460a; }
+  .c-dim  { color:#aaa;    }
+  .ts { font-size:0.58rem; color:#bbb; }
+
+  .autarky-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 12px;
+    padding: 8px 12px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    transition: background 1s ease, border-color 1s ease, color 1s ease;
+  }
+  .autarky-banner.ab-full {
+    background: linear-gradient(135deg, #e8f9ee 0%, #d4f3e0 100%);
+    border: 1px solid #8fdaa8; color: #1a7a3e;
+  }
+  .autarky-banner.ab-partial {
+    background: linear-gradient(135deg, #fff8e0 0%, #ffefc0 100%);
+    border: 1px solid #f0d070; color: #9a6a00;
+  }
+  .autarky-banner.ab-none {
+    background: linear-gradient(135deg, #f0f2f8 0%, #e4e8f2 100%);
+    border: 1px solid #c0c8d8; color: #6a7488;
+  }
+  .autarky-banner .ab-icon { font-size: 1.1rem; }
+</style>
+
+<ha-card>
+<div class="card" id="main-card">
+  <div class="layout">
+    <div class="sun-col">
+      <div class="char-wrap">
+        <div class="sun-glow" id="glow"></div>
+        <div class="particles" id="particles"></div>
+
+        <svg class="char-svg" width="196" height="210" viewBox="0 0 196 210" style="overflow:visible;">
+          <defs>
+            <radialGradient id="rg-sun" cx="40%" cy="36%">
+              <stop offset="0%"   stop-color="#fff9b0"/>
+              <stop offset="40%"  stop-color="#ffd400"/>
+              <stop offset="100%" stop-color="#ff7700"/>
+            </radialGradient>
+            <radialGradient id="rg-flare" cx="50%" cy="100%">
+              <stop offset="0%"   stop-color="#ffffff" stop-opacity="0.9"/>
+              <stop offset="60%"  stop-color="#ffdd00" stop-opacity="0.7"/>
+              <stop offset="100%" stop-color="#ff6600" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="rg-cloud-sad" cx="50%" cy="25%">
+              <stop offset="0%"   stop-color="#dde8f5"/>
+              <stop offset="100%" stop-color="#a8c0d8"/>
+            </radialGradient>
+            <radialGradient id="rg-cloud-night" cx="50%" cy="25%">
+              <stop offset="0%"   stop-color="#c8d5e8"/>
+              <stop offset="100%" stop-color="#8898b5"/>
+            </radialGradient>
+            <radialGradient id="rg-sun-peek" cx="40%" cy="36%">
+              <stop offset="0%"   stop-color="#fff0a0"/>
+              <stop offset="100%" stop-color="#ffcc00"/>
+            </radialGradient>
+            <radialGradient id="rg-moon" cx="60%" cy="40%">
+              <stop offset="0%"   stop-color="#fffde0"/>
+              <stop offset="100%" stop-color="#f0d060"/>
+            </radialGradient>
+            <filter id="f-sun" x="-60%" y="-60%" width="220%" height="220%">
+              <feGaussianBlur stdDeviation="5" result="b"/>
+              <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+            <filter id="f-soft" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="2.5"/>
+            </filter>
+            <filter id="f-lightning" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="1.5" result="b"/>
+              <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+
+          <!-- ═══════════════════════════════════
+               NIGHT: sleeping sun in a cloud
+               ═══════════════════════════════════ -->
+          <g id="g-night" visibility="hidden">
+            <!-- Moon glow -->
+            <circle cx="152" cy="36" r="28" fill="#ffe880" opacity="0.15">
+              <animate attributeName="r"       values="28;36;28" dur="4s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.15;0.08;0.15" dur="4s" repeatCount="indefinite"/>
+            </circle>
+            <!-- Moon -->
+            <path d="M 158,18 Q 142,28 142,42 Q 142,60 156,66 Q 140,68 130,54 Q 120,40 128,24 Q 135,14 158,18 Z"
+                  fill="url(#rg-moon)" opacity="0.95"/>
+            <!-- Moon shine line -->
+            <line x1="136" y1="30" x2="145" y2="26" stroke="#fffde0" stroke-width="1.5" opacity="0.5" stroke-linecap="round"/>
+            <!-- Stars with individual twinkle -->
+            <circle cx="172" cy="30" r="2.5" fill="#ffeebb">
+              <animate attributeName="opacity" values="0.9;0.2;0.9" dur="2.1s" begin="0s"    repeatCount="indefinite"/>
+            </circle>
+            <circle cx="168" cy="55" r="1.8" fill="#ffeebb">
+              <animate attributeName="opacity" values="0.7;0.1;0.7" dur="1.7s" begin="0.4s"  repeatCount="indefinite"/>
+            </circle>
+            <circle cx="155" cy="72" r="2"   fill="#ffeebb">
+              <animate attributeName="opacity" values="0.8;0.2;0.8" dur="2.5s" begin="0.8s"  repeatCount="indefinite"/>
+            </circle>
+            <circle cx="178" cy="70" r="1.5" fill="#ffeebb">
+              <animate attributeName="opacity" values="0.6;0.05;0.6" dur="1.4s" begin="1.1s" repeatCount="indefinite"/>
+            </circle>
+            <circle cx="185" cy="42" r="1.8" fill="#ffeebb">
+              <animate attributeName="opacity" values="0.7;0.2;0.7" dur="3.1s" begin="0.3s"  repeatCount="indefinite"/>
+            </circle>
+            <circle cx="180" cy="18" r="1.5" fill="#ffe" opacity="0.6">
+              <animate attributeName="opacity" values="0.6;0.1;0.6" dur="1.9s" begin="1.5s"  repeatCount="indefinite"/>
+            </circle>
+            <!-- Sun sleeping behind cloud (glow) -->
+            <circle cx="98" cy="132" r="50" fill="url(#rg-sun-peek)" opacity="0.45"/>
+            <!-- Night cloud -->
+            <ellipse cx="98"  cy="154" rx="64" ry="30" fill="url(#rg-cloud-night)"/>
+            <circle  cx="58"  cy="138" r="32"           fill="url(#rg-cloud-night)"/>
+            <circle  cx="92"  cy="118" r="40"           fill="url(#rg-cloud-night)"/>
+            <circle  cx="130" cy="128" r="30"           fill="url(#rg-cloud-night)"/>
+            <!-- Closed eyes -->
+            <path d="M 68,135 Q 80,128 92,135"  stroke="#6a7f9a" stroke-width="3" fill="none" stroke-linecap="round"/>
+            <path d="M 104,127 Q 116,120 128,127" stroke="#6a7f9a" stroke-width="3" fill="none" stroke-linecap="round"/>
+            <!-- Sleeping smile -->
+            <path d="M 72,150 Q 98,160 124,150" stroke="#6a7f9a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+            <!-- ZZZ animated – animateMotion for reliable floating -->
+            <text x="134" y="112" font-family="'Segoe UI',Roboto,sans-serif" font-size="14" font-weight="900" fill="#7a8fa8" opacity="0">
+              z
+              <animate attributeName="opacity" values="0;1;1;0"   dur="3.2s" begin="0s"    repeatCount="indefinite"/>
+              <animateMotion path="M 0,0 L 7,-16"                 dur="3.2s" begin="0s"    repeatCount="indefinite"/>
+            </text>
+            <text x="148" y="96"  font-family="'Segoe UI',Roboto,sans-serif" font-size="18" font-weight="900" fill="#7a8fa8" opacity="0">
+              z
+              <animate attributeName="opacity" values="0;0;1;1;0" dur="3.2s" begin="0s"    repeatCount="indefinite"/>
+              <animateMotion path="M 0,0 L 9,-20"                 dur="3.2s" begin="0.8s"  repeatCount="indefinite"/>
+            </text>
+            <text x="164" y="78"  font-family="'Segoe UI',Roboto,sans-serif" font-size="23" font-weight="900" fill="#7a8fa8" opacity="0">
+              Z
+              <animate attributeName="opacity" values="0;0;0;1;0" dur="3.2s" begin="0s"    repeatCount="indefinite"/>
+              <animateMotion path="M 0,0 L 11,-24"                dur="3.2s" begin="1.6s"  repeatCount="indefinite"/>
+            </text>
+          </g>
+
+          <!-- ═══════════════════════════════════
+               SAD CLOUD
+               ═══════════════════════════════════ -->
+          <g id="g-sad" visibility="hidden">
+            <!-- Pale sun behind cloud -->
+            <circle cx="162" cy="30" r="22" fill="#ffe080" opacity="0.18"/>
+            <!-- Cloud with a gentle sway -->
+            <g>
+              <ellipse cx="98"  cy="148" rx="66" ry="30" fill="url(#rg-cloud-sad)"/>
+              <circle  cx="56"  cy="130" r="32"           fill="url(#rg-cloud-sad)"/>
+              <circle  cx="94"  cy="110" r="40"           fill="url(#rg-cloud-sad)"/>
+              <circle  cx="132" cy="122" r="30"           fill="url(#rg-cloud-sad)"/>
+              <animateTransform attributeName="transform" type="translate"
+                values="0,0; 3,2; -2,1; 0,0" dur="5s" repeatCount="indefinite"/>
+            </g>
+            <!-- Sad brows -->
+            <path d="M 68,114 Q 80,108 92,114"  stroke="#5a7a9a" stroke-width="3" fill="none" stroke-linecap="round"/>
+            <path d="M 104,108 Q 116,102 128,108" stroke="#5a7a9a" stroke-width="3" fill="none" stroke-linecap="round"/>
+            <!-- Sad eyes -->
+            <ellipse cx="80"  cy="124" rx="7" ry="7.5" fill="#4a6a88"/>
+            <ellipse cx="116" cy="118" rx="7" ry="7.5" fill="#4a6a88"/>
+            <ellipse cx="81"  cy="125" rx="3.5" ry="3.5" fill="#1a2a3a"/>
+            <ellipse cx="117" cy="119" rx="3.5" ry="3.5" fill="#1a2a3a"/>
+            <!-- Frown -->
+            <path d="M 76,142 Q 98,133 120,142" stroke="#5a7a9a" stroke-width="3" fill="none" stroke-linecap="round"/>
+            <!-- Tears -->
+            <ellipse cx="75" cy="133" rx="3.5" ry="5" fill="#5b9bd5" opacity="0">
+              <animate attributeName="cy"      values="133;170" dur="1.6s" begin="0s"    repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.85;0"  dur="1.6s" begin="0s"    repeatCount="indefinite"/>
+            </ellipse>
+            <ellipse cx="113" cy="127" rx="3.5" ry="5" fill="#5b9bd5" opacity="0">
+              <animate attributeName="cy"      values="127;164" dur="1.6s" begin="0.7s"  repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.85;0"  dur="1.6s" begin="0.7s"  repeatCount="indefinite"/>
+            </ellipse>
+            <ellipse cx="88" cy="140" rx="2.5" ry="4" fill="#5b9bd5" opacity="0">
+              <animate attributeName="cy"      values="140;172" dur="1.6s" begin="1.15s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.6;0"   dur="1.6s" begin="1.15s" repeatCount="indefinite"/>
+            </ellipse>
+
+          </g>
+
+          <!-- ═══════════════════════════════════
+               SUN CHARACTER
+               ═══════════════════════════════════ -->
+          <g id="g-sun" visibility="hidden">
+
+            <!-- Corona rings – expanding wave rings -->
+            <circle id="corona1" cx="98" cy="108" r="55" fill="none" stroke="#ffe040" stroke-width="2.5" opacity="0">
+              <animate attributeName="r"       values="52;80;52"     dur="3s"   begin="0s"    repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.55;0;0.55"  dur="3s"   begin="0s"    repeatCount="indefinite"/>
+            </circle>
+            <circle id="corona2" cx="98" cy="108" r="58" fill="none" stroke="#ffaa00" stroke-width="1.5" opacity="0">
+              <animate attributeName="r"       values="55;86;55"     dur="3s"   begin="1s"    repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.5;0;0.5"    dur="3s"   begin="1s"    repeatCount="indefinite"/>
+            </circle>
+            <circle id="corona3" cx="98" cy="108" r="60" fill="none" stroke="#ff8800" stroke-width="1" opacity="0">
+              <animate attributeName="r"       values="58;90;58"     dur="3s"   begin="2s"    repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.45;0;0.45"  dur="3s"   begin="2s"    repeatCount="indefinite"/>
+            </circle>
+
+            <!-- Solar flares -->
+            <g id="flares" opacity="0">
+              <ellipse cx="98" cy="55" rx="10" ry="26" fill="url(#rg-flare)" filter="url(#f-soft)"
+                transform="rotate(15 98 108)"/>
+              <ellipse cx="98" cy="55" rx="8" ry="22" fill="url(#rg-flare)" filter="url(#f-soft)"
+                transform="rotate(-25 98 108)"/>
+              <ellipse cx="98" cy="55" rx="9" ry="24" fill="url(#rg-flare)" filter="url(#f-soft)"
+                transform="rotate(160 98 108)"/>
+            </g>
+
+            <!-- RING 1: Outer rays – slow CCW -->
+            <g id="ring1" opacity="0.35">
+              <line x1="98" y1="8"  x2="98" y2="32" stroke="#ffe040" stroke-width="4" stroke-linecap="round"/>
+              <line x1="98" y1="8"  x2="98" y2="32" stroke="#ffe040" stroke-width="4" stroke-linecap="round" transform="rotate(45 98 108)"/>
+              <line x1="98" y1="8"  x2="98" y2="32" stroke="#ffe040" stroke-width="4" stroke-linecap="round" transform="rotate(90 98 108)"/>
+              <line x1="98" y1="8"  x2="98" y2="32" stroke="#ffe040" stroke-width="4" stroke-linecap="round" transform="rotate(135 98 108)"/>
+              <line x1="98" y1="8"  x2="98" y2="32" stroke="#ffe040" stroke-width="4" stroke-linecap="round" transform="rotate(180 98 108)"/>
+              <line x1="98" y1="8"  x2="98" y2="32" stroke="#ffe040" stroke-width="4" stroke-linecap="round" transform="rotate(225 98 108)"/>
+              <line x1="98" y1="8"  x2="98" y2="32" stroke="#ffe040" stroke-width="4" stroke-linecap="round" transform="rotate(270 98 108)"/>
+              <line x1="98" y1="8"  x2="98" y2="32" stroke="#ffe040" stroke-width="4" stroke-linecap="round" transform="rotate(315 98 108)"/>
+              <animateTransform id="anim-outer" attributeName="transform" attributeType="XML"
+                type="rotate" from="0 98 108" to="360 98 108" dur="22s" repeatCount="indefinite"/>
+            </g>
+
+            <!-- RING 2: Mid rays – CW -->
+            <g id="ring2" opacity="0.42">
+              <line x1="98" y1="22" x2="98" y2="44" stroke="#ffdd00" stroke-width="3.5" stroke-linecap="round" transform="rotate(22.5 98 108)"/>
+              <line x1="98" y1="22" x2="98" y2="44" stroke="#ffdd00" stroke-width="3.5" stroke-linecap="round" transform="rotate(67.5 98 108)"/>
+              <line x1="98" y1="22" x2="98" y2="44" stroke="#ffdd00" stroke-width="3.5" stroke-linecap="round" transform="rotate(112.5 98 108)"/>
+              <line x1="98" y1="22" x2="98" y2="44" stroke="#ffdd00" stroke-width="3.5" stroke-linecap="round" transform="rotate(157.5 98 108)"/>
+              <line x1="98" y1="22" x2="98" y2="44" stroke="#ffdd00" stroke-width="3.5" stroke-linecap="round" transform="rotate(202.5 98 108)"/>
+              <line x1="98" y1="22" x2="98" y2="44" stroke="#ffdd00" stroke-width="3.5" stroke-linecap="round" transform="rotate(247.5 98 108)"/>
+              <line x1="98" y1="22" x2="98" y2="44" stroke="#ffdd00" stroke-width="3.5" stroke-linecap="round" transform="rotate(292.5 98 108)"/>
+              <line x1="98" y1="22" x2="98" y2="44" stroke="#ffdd00" stroke-width="3.5" stroke-linecap="round" transform="rotate(337.5 98 108)"/>
+              <animateTransform id="anim-mid" attributeName="transform" attributeType="XML"
+                type="rotate" from="0 98 108" to="-360 98 108" dur="15s" repeatCount="indefinite"/>
+            </g>
+
+            <!-- RING 3: Inner rays – fast CW -->
+            <g id="ring3" opacity="0.5">
+              <line x1="98" y1="36" x2="98" y2="50" stroke="#ffcc00" stroke-width="2.5" stroke-linecap="round" transform="rotate(11.25 98 108)"/>
+              <line x1="98" y1="36" x2="98" y2="50" stroke="#ffcc00" stroke-width="2.5" stroke-linecap="round" transform="rotate(56.25 98 108)"/>
+              <line x1="98" y1="36" x2="98" y2="50" stroke="#ffcc00" stroke-width="2.5" stroke-linecap="round" transform="rotate(101.25 98 108)"/>
+              <line x1="98" y1="36" x2="98" y2="50" stroke="#ffcc00" stroke-width="2.5" stroke-linecap="round" transform="rotate(146.25 98 108)"/>
+              <line x1="98" y1="36" x2="98" y2="50" stroke="#ffcc00" stroke-width="2.5" stroke-linecap="round" transform="rotate(191.25 98 108)"/>
+              <line x1="98" y1="36" x2="98" y2="50" stroke="#ffcc00" stroke-width="2.5" stroke-linecap="round" transform="rotate(236.25 98 108)"/>
+              <line x1="98" y1="36" x2="98" y2="50" stroke="#ffcc00" stroke-width="2.5" stroke-linecap="round" transform="rotate(281.25 98 108)"/>
+              <line x1="98" y1="36" x2="98" y2="50" stroke="#ffcc00" stroke-width="2.5" stroke-linecap="round" transform="rotate(326.25 98 108)"/>
+              <animateTransform id="anim-inner" attributeName="transform" attributeType="XML"
+                type="rotate" from="0 98 108" to="360 98 108" dur="9s" repeatCount="indefinite"/>
+            </g>
+
+            <!-- Sun body -->
+            <circle cx="98" cy="108" r="52" fill="url(#rg-sun)" filter="url(#f-sun)">
+              <animate attributeName="r" values="50;53;50" dur="3.5s" repeatCount="indefinite"/>
+            </circle>
+
+            <!-- Cheeks -->
+            <ellipse id="cheek-l" cx="58"  cy="122" rx="12" ry="8" fill="#ff7043" opacity="0"/>
+            <ellipse id="cheek-r" cx="138" cy="122" rx="12" ry="8" fill="#ff7043" opacity="0"/>
+
+            <!-- Left eye -->
+            <ellipse cx="78"  cy="100" rx="10" ry="10" fill="white"/>
+            <ellipse cx="79"  cy="101" rx="5.5" ry="5.5" fill="#1a0a00"/>
+            <ellipse cx="81"  cy="98"  rx="2"  ry="2"  fill="white"/>
+            <rect id="lid-l" x="67" y="90" width="22" height="0" rx="10" fill="#ffd400"/>
+
+            <!-- Right eye -->
+            <ellipse cx="118" cy="100" rx="10" ry="10" fill="white"/>
+            <ellipse cx="119" cy="101" rx="5.5" ry="5.5" fill="#1a0a00"/>
+            <ellipse cx="121" cy="98"  rx="2"  ry="2"  fill="white"/>
+            <rect id="lid-r" x="107" y="90" width="22" height="0" rx="10" fill="#ffd400"/>
+
+            <!-- Eyebrows -->
+            <path id="brow-l" d="M 67,87 Q 78,82 89,87"  stroke="#c85a00" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+            <path id="brow-r" d="M 107,87 Q 118,82 129,87" stroke="#c85a00" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+
+            <!-- Mouth: simple smile arc -->
+            <path id="mouth" d="M 76,122 Q 98,136 120,122"
+                  stroke="#c85a00" stroke-width="4" fill="none" stroke-linecap="round"/>
+
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <div class="info-col">
+      <div class="title" id="title-el"></div>
+      <div class="status-msg" id="status-msg"></div>
+      <div class="stat-row">
+        <div class="stat">
+          <div class="icon">&#x2600;&#xFE0F;</div>
+          <div class="lbl" id="lbl-solar">&#x2013;</div>
+          <div class="val c-sun" id="s-pv">&#x2013;</div>
+          <div class="sub" id="sub-solar">&#x2013;</div>
+        </div>
+        <div class="stat">
+          <div class="icon" id="g-icon">&#x1F50C;</div>
+          <div class="lbl" id="g-lbl">&#x2013;</div>
+          <div class="val" id="s-grid">&#x2013;</div>
+          <div class="sub" id="g-sub">&#x2013;</div>
+        </div>
+        <div class="stat">
+          <div class="icon">&#x1F697;</div>
+          <div class="lbl" id="lbl-wallbox">&#x2013;</div>
+          <div class="val c-wb" id="s-wb">&#x2013;</div>
+          <div class="sub" id="wb-sub">&#x2013;</div>
+        </div>
+      </div>
+      <div class="autarky-banner ab-none" id="autarky-banner">
+        <span class="ab-icon" id="autarky-icon">&#x2139;&#xFE0F;</span>
+        <span id="autarky-text">&#x2013;</span>
+      </div>
+      <div class="ts" id="ts"></div>
+    </div>
+  </div>
+</div>
+</ha-card>`;
+    this._buildParticles();
+    this._renderStaticLabels();
+  }
+
+  // Text that only depends on config/language, not on fetched hass data
+  _renderStaticLabels() {
+    const hass = this._hass;
+    const q = id => this.shadowRoot.getElementById(id);
+    if (q('lbl-solar')) q('lbl-solar').textContent = t(hass, 'solarNowLabel');
+    if (q('sub-solar')) q('sub-solar').textContent = t(hass, 'solarNowSub');
+    if (q('lbl-wallbox')) q('lbl-wallbox').textContent = t(hass, 'wallboxLabel');
+  }
+
+  _buildParticles() {
+    const c = this.shadowRoot.getElementById('particles');
+    if (!c) return;
+    c.innerHTML = '';
+    const cols = ['#ffe040','#ffcc00','#ff9900','#fff7a0','#ffdd55','#ff8800','#ffffff'];
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      const r = 60 + Math.random() * 35;
+      const tx = Math.round(Math.cos(a) * r) + 'px';
+      const ty = Math.round(Math.sin(a) * r) + 'px';
+      const dur = (1.2 + Math.random() * 2.2).toFixed(1) + 's';
+      const delay = (Math.random() * 3).toFixed(1) + 's';
+      const sz = (2 + Math.random() * 5).toFixed(0) + 'px';
+      const p = document.createElement('div');
+      p.className = 'particle';
+      p.style.cssText = `width:${sz};height:${sz};background:${cols[i%cols.length]};
+        top:calc(50% - 14px);left:calc(50% - 2px);
+        --tx:${tx};--ty:${ty};--dur:${dur};--delay:${delay};
+        animation-delay:${delay};animation-play-state:paused;
+        border-radius:${Math.random() > 0.5 ? '50%' : '2px'};`;
+      c.appendChild(p);
+    }
+    this._particles = c.querySelectorAll('.particle');
+  }
+
+  _startBlink() {
+    if (this._blinkTimer) clearInterval(this._blinkTimer);
+    this._blinkTimer = setInterval(() => {
+      if (!['awake','happy','laughing'].includes(this._state)) return;
+      const lL = this.shadowRoot.getElementById('lid-l');
+      const lR = this.shadowRoot.getElementById('lid-r');
+      if (!lL || !lR) return;
+      lL.setAttribute('height','20'); lR.setAttribute('height','20');
+      setTimeout(() => { lL.setAttribute('height','0'); lR.setAttribute('height','0'); }, 110);
+    }, 2800 + Math.random() * 2200);
+  }
+
+  _update() {
+    if (!this._hass || !this._config) return;
+    const hass = this._hass;
+    const pvW      = this._val(this._config.entity_pv);
+    const meterW   = this._val(this._config.entity_smartmeter);
+    const wallboxW = this._val(this._config.entity_wallbox);
+    const feedIn   = meterW !== null ? Math.max(0, -meterW) : null;
+    const gridDraw = meterW !== null ? Math.max(0, meterW)  : null;
+
+    const state = this._config.test_state || this._calcState(pvW);
+    this._state = state;
+
+    this._showCharacter(state);
+    this._updateSunExpression(state);
+    this._updateFx(state);
+    this._updateRaySpeed(state);
+    this._updateStats(pvW, feedIn, gridDraw, wallboxW);
+    this._updateAutarky(pvW, feedIn, gridDraw);
+    this._updateStatus(state);
+    this._updateCardBg(state);
+    this._renderStaticLabels();
+
+    const ti = this.shadowRoot.getElementById('title-el');
+    if (ti) ti.textContent = this._config.title || t(hass, 'defaultTitle');
+    const ts = this.shadowRoot.getElementById('ts');
+    if (ts) {
+      const time = new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      ts.textContent = t(hass, 'timestamp', { time });
+    }
+  }
+
+  _showCharacter(state) {
+    const s = (id, v) => { const e=this.shadowRoot.getElementById(id); if(e) e.setAttribute('visibility',v?'visible':'hidden'); };
+    s('g-night',   state==='night');
+    s('g-sad',     state==='sad');
+    s('g-sun',     ['awake','happy','laughing'].includes(state));
+  }
+
+  _updateSunExpression(state) {
+    if (!['awake','happy','laughing'].includes(state)) return;
+    const q = id => this.shadowRoot.getElementById(id);
+    const lvl = {awake:2, happy:3, laughing:4}[state];
+
+    // Three clean smile arcs — no teeth attempt
+    const mouthPaths = {
+      2: 'M 76,122 Q 98,134 120,122',   // small smile
+      3: 'M 70,120 Q 98,142 126,120',   // wide smile
+      4: 'M 64,118 Q 98,150 132,118',   // very wide laugh
+    };
+    const m = q('mouth');
+    if (m) m.setAttribute('d', mouthPaths[lvl]);
+
+    const ck = lvl>=3 ? (lvl===4?'0.6':'0.38') : '0';
+    ['cheek-l','cheek-r'].forEach(id=>{const e=q(id);if(e)e.setAttribute('opacity',ck);});
+
+    const brows = {
+      2: ['M 67,87 Q 78,82 89,87',  'M 107,87 Q 118,82 129,87'],
+      3: ['M 67,84 Q 78,78 89,84',  'M 107,84 Q 118,78 129,84'],
+      4: ['M 67,79 Q 78,72 89,79',  'M 107,79 Q 118,72 129,79'],
+    };
+    const bl=q('brow-l'); const br=q('brow-r');
+    if(bl) bl.setAttribute('d',brows[lvl][0]);
+    if(br) br.setAttribute('d',brows[lvl][1]);
+  }
+
+  _updateFx(state) {
+    // Glow
+    const glow = this.shadowRoot.getElementById('glow');
+    if (glow) {
+      const map = {
+        night:    ['0px',    'transparent'],
+        sad:      ['0px',    'transparent'],
+        awake:    ['140px',  'radial-gradient(circle,#ffcc0020 0%,transparent 70%)'],
+        happy:    ['180px',  'radial-gradient(circle,#ffaa0040 0%,transparent 70%)'],
+        laughing: ['220px',  'radial-gradient(circle,#ff880065 0%,transparent 70%)'],
+      };
+      const [s,bg] = map[state]||map.night;
+      glow.style.width=s; glow.style.height=s; glow.style.background=bg;
+    }
+    // Particles
+    if (this._particles) {
+      const on = state==='happy'||state==='laughing';
+      this._particles.forEach(p=>{
+        p.style.animationPlayState = on?'running':'paused';
+        if(!on) p.style.opacity='0';
+      });
+    }
+    // Corona rings
+    const coronaOn = ['awake','happy','laughing'].includes(state);
+    const coronaOpacity = {awake:'0.4', happy:'0.65', laughing:'1'}[state]||'0';
+    ['corona1','corona2','corona3'].forEach(id=>{
+      const e=this.shadowRoot.getElementById(id);
+      if(e) e.style.opacity = coronaOn ? coronaOpacity : '0';
+    });
+    // Solar flares
+    const flares = this.shadowRoot.getElementById('flares');
+    if (flares) {
+      flares.setAttribute('opacity', state==='happy'?'0.6' : state==='laughing'?'1.0' : '0');
+    }
+  }
+
+  _updateRaySpeed(state) {
+    const ao = this.shadowRoot.getElementById('anim-outer');
+    const am = this.shadowRoot.getElementById('anim-mid');
+    const ai = this.shadowRoot.getElementById('anim-inner');
+    const durs = {
+      awake:    ['22s','15s','9s'],
+      happy:    ['12s','8s','5s'],
+      laughing: ['5s', '3.5s','2s'],
+    };
+    const [do_,dm,di] = durs[state]||['22s','15s','9s'];
+    if(ao) ao.setAttribute('dur',do_);
+    if(am) am.setAttribute('dur',dm);
+    if(ai) ai.setAttribute('dur',di);
+  }
+
+  _updateStats(pvW, feedIn, gridDraw, wallboxW) {
+    const hass = this._hass;
+    const q = id => this.shadowRoot.getElementById(id);
+    q('s-pv').textContent = this._fmt(pvW);
+    q('s-wb').textContent = wallboxW!==null ? this._fmt(wallboxW) : '–';
+    const wbCharging = wallboxW !== null && wallboxW > 10;
+    q('wb-sub').textContent = wallboxW === null
+      ? '–'
+      : (wbCharging ? t(hass, 'wallboxCharging') : t(hass, 'wallboxNotCharging'));
+    const isFeed = feedIn!==null&&feedIn>10;
+    const isDraw = gridDraw!==null&&gridDraw>10;
+    if (isFeed) {
+      q('g-icon').textContent='⚡'; q('g-lbl').textContent=t(hass, 'gridFeedInLabel');
+      q('s-grid').className='val c-grid'; q('s-grid').textContent=this._fmt(feedIn);
+      q('g-sub').textContent=t(hass, 'gridFeedInSub');
+    } else if (isDraw) {
+      q('g-icon').textContent='🔌'; q('g-lbl').textContent=t(hass, 'gridDrawLabel');
+      q('s-grid').className='val c-draw'; q('s-grid').textContent=this._fmt(gridDraw);
+      q('g-sub').textContent=t(hass, 'gridDrawSub');
+    } else {
+      q('g-icon').textContent='🔌'; q('g-lbl').textContent=t(hass, 'gridBalancedLabel');
+      q('s-grid').className='val c-dim'; q('s-grid').textContent='≈ 0 W';
+      q('g-sub').textContent=t(hass, 'gridBalancedSub');
+    }
+  }
+
+  _updateAutarky(pvW, feedIn, gridDraw) {
+    const hass = this._hass;
+    const banner = this.shadowRoot.getElementById('autarky-banner');
+    const icon   = this.shadowRoot.getElementById('autarky-icon');
+    const text   = this.shadowRoot.getElementById('autarky-text');
+    if (!banner || !icon || !text) return;
+
+    const pv   = pvW     !== null ? pvW     : 0;
+    const fi   = feedIn  !== null ? feedIn  : 0;
+    const draw = gridDraw !== null ? gridDraw : 0;
+
+    // Self-consumption = PV generation minus what is fed into the grid
+    const selfConsume = Math.max(0, pv - fi);
+    // Total consumption = self-consumption + grid draw
+    const consumption = selfConsume + draw;
+
+    banner.classList.remove('ab-full', 'ab-partial', 'ab-none');
+
+    if (pv < 10) {
+      // No PV generation
+      icon.textContent = '🌙';
+      text.textContent = t(hass, 'autarkyNone');
+      banner.classList.add('ab-none');
+      return;
+    }
+
+    if (consumption < 10) {
+      // No measurable consumption, but PV present → purely computationally 100%
+      icon.textContent = '✅';
+      text.textContent = t(hass, 'autarkyFull');
+      banner.classList.add('ab-full');
+      return;
+    }
+
+    const pct = Math.min(100, Math.round((selfConsume / consumption) * 100));
+
+    if (pct >= 100 || draw < 10) {
+      icon.textContent = '✅';
+      text.textContent = t(hass, 'autarkyFull');
+      banner.classList.add('ab-full');
+    } else {
+      icon.textContent = '⚡';
+      text.textContent = t(hass, 'autarkyPartial', { pct });
+      banner.classList.add('ab-partial');
+    }
+  }
+
+  _updateStatus(state) {
+    const hass = this._hass;
+    const el = this.shadowRoot.getElementById('status-msg');
+    if (!el) return;
+    const map = {
+      night:    [t(hass, 'statusNight'),    '#8899bb'],
+      sad:      [t(hass, 'statusSad'),      '#7a9ab5'],
+      awake:    [t(hass, 'statusAwake'),    '#c08000'],
+      happy:    [t(hass, 'statusHappy'),    '#28a745'],
+      laughing: [t(hass, 'statusLaughing'), '#d4700a'],
+    };
+    const [text,color] = map[state];
+    el.textContent=text; el.style.color=color;
+  }
+
+  _updateCardBg(state) {
+    const card = this.shadowRoot.getElementById('main-card');
+    if (!card) return;
+    card.className = 'card state-' + state;
+  }
+}
+
+customElements.define('lutarym-pv-mood-card', LutarymPvMoodCard);
+
+// ── Visual config editor ────────────────────────────────────────────────
+
+class LutarymPvMoodCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = { ...config };
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this.querySelectorAll('ha-selector').forEach(sel => { sel.hass = hass; });
+  }
+
+  _fireChanged() {
+    this.dispatchEvent(new CustomEvent('config-changed', {
+      detail: { config: this._config },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  _onChange(field, value, isNumber) {
+    if (value === '' || value == null) {
+      delete this._config[field];
+    } else {
+      this._config[field] = isNumber ? Number(value) : value;
+    }
+    this._fireChanged();
+  }
+
+  _textRow(label, field, value, placeholder) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row';
+    wrap.innerHTML = `<label>${label}</label>`;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = value ?? '';
+    if (placeholder) input.placeholder = placeholder;
+    input.addEventListener('change', ev => this._onChange(field, ev.target.value));
+    wrap.appendChild(input);
+    return wrap;
+  }
+
+  _numberRow(label, field, value, placeholder, hintText) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row';
+    wrap.innerHTML = `<label>${label}</label>`;
+    const input = document.createElement('input');
+    input.type = 'number';
+    if (value != null) input.value = value;
+    if (placeholder != null) input.placeholder = String(placeholder);
+    input.addEventListener('change', ev => this._onChange(field, ev.target.value, true));
+    wrap.appendChild(input);
+    if (hintText) {
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent = hintText;
+      wrap.appendChild(hint);
+    }
+    return wrap;
+  }
+
+  _entityRow(label, field, value) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row';
+    wrap.innerHTML = `<label>${label}</label>`;
+    const selector = document.createElement('ha-selector');
+    selector.hass = this._hass;
+    selector.selector = { entity: {} };
+    selector.value = value ?? '';
+    selector.addEventListener('value-changed', ev => {
+      ev.stopPropagation();
+      this._onChange(field, ev.detail.value);
+    });
+    wrap.appendChild(selector);
+    return wrap;
+  }
+
+  _render() {
+    if (!this._config) return;
+    const cfg = this._config;
+    const hass = this._hass;
+
+    this.innerHTML = `
+      <style>
+        .form { display: flex; flex-direction: column; gap: 14px; padding: 4px 0; }
+        .row { display: flex; flex-direction: column; gap: 4px; }
+        .row label { font-size: 13px; font-weight: 500; color: var(--primary-text-color); }
+        .row input[type="text"], .row input[type="number"] {
+          padding: 8px 10px; border: 1px solid var(--divider-color, #ccc);
+          border-radius: 6px; background: var(--card-background-color, #fff);
+          color: var(--primary-text-color); font-size: 14px; box-sizing: border-box;
+        }
+        .hint { font-size: 11px; color: var(--secondary-text-color); }
+      </style>
+      <div class="form"></div>
+    `;
+    const form = this.querySelector('.form');
+
+    form.appendChild(this._entityRow(t(hass, 'editorEntityPv'), 'entity_pv', cfg.entity_pv));
+    form.appendChild(this._entityRow(t(hass, 'editorEntitySmartmeter'), 'entity_smartmeter', cfg.entity_smartmeter));
+    form.appendChild(this._entityRow(t(hass, 'editorEntityWallbox'), 'entity_wallbox', cfg.entity_wallbox));
+    form.appendChild(this._textRow(t(hass, 'editorTitle'), 'title', cfg.title, t(hass, 'defaultTitle')));
+    form.appendChild(this._numberRow(t(hass, 'editorPvMax'), 'pv_max_watt', cfg.pv_max_watt, 10000, t(hass, 'editorPvMaxHint')));
+  }
+}
+
+customElements.define('lutarym-pv-mood-card-editor', LutarymPvMoodCardEditor);
+
+window.customCards = window.customCards || [];
+window.customCards.push({
+  type: 'lutarym-pv-mood-card',
+  name: 'PV Mood by Lutarym',
+  description: 'Animated sun/cloud character whose mood reflects solar production, plus live stats for PV, grid, wallbox, and self-sufficiency.',
+  preview: true,
+});
