@@ -11,7 +11,7 @@ automatically.
 
 ## Mood stages
 
-| State | Trigger (% of `pv_max_watt`) | Character |
+| State | Trigger (% of `pv_max_watt`, default) | Character |
 |---|---|---|
 | Night | up to 0.1% | Sleeping sun behind a cloud, moon and stars |
 | Sad | 0.1% – 5% | Sad cloud, crying |
@@ -19,8 +19,11 @@ automatically.
 | Happy | 30% – 65% | Happy sun, blushing cheeks, glowing |
 | Laughing | 65% and above | Laughing sun, full glow, corona rings, solar flares |
 
-The editor shows this table directly under the "System peak power"
-field, so you always have the percentage thresholds at a glance.
+All four thresholds are editable in the visual editor
+(`threshold_night_pct`, `threshold_sad_pct`, `threshold_awake_pct`,
+`threshold_happy_pct`) — a live preview table updates as you type, so
+you can fine-tune exactly when each mood kicks in for your system.
+Each value must be larger than the previous one.
 
 ## Installation via HACS
 
@@ -50,8 +53,26 @@ entity_pv: sensor.pv_total                  # REQUIRED (W or kW)
 entity_smartmeter: sensor.grid_power          # optional (W or kW; negative = feed-in)
 entity_wallbox: sensor.wallbox_power           # optional (W or kW)
 title: Our Solar System                          # optional
+title_font_size: 16                               # optional, heading font size in px (default 16)
+text_font_size: 14                                # optional, base text font size in px (default 14)
+value_font_size: 17                               # optional, live value (PV/grid/wallbox) font size in px (default 17)
 pv_max_watt: 10000                                # optional, your system's peak power in W (default 10000)
+threshold_night_pct: 0.1                           # optional, % of pv_max_watt (default 0.1)
+threshold_sad_pct: 5                                # optional, % of pv_max_watt (default 5)
+threshold_awake_pct: 30                             # optional, % of pv_max_watt (default 30)
+threshold_happy_pct: 65                             # optional, % of pv_max_watt (default 65)
 ```
+
+## Sizing
+
+The card fills whatever width and height it's given — the sun/cloud
+character scales down proportionally on narrower cards, and below
+~260px width the character stacks above the stats instead of sitting
+beside them, so text never gets squeezed unreadably narrow. In the
+newer "Sections" dashboards you can freely resize the card's height;
+in classic Masonry dashboards the card sizes to its column width as
+usual. Heading, body, and live-value text sizes are each set independently via
+`title_font_size`, `text_font_size`, and `value_font_size`.
 
 **Important:** set `pv_max_watt` to your actual system's peak power (in
 Watt) — this determines how the character's mood scales (e.g. a 6kWp

@@ -20,7 +20,14 @@
  *   entity_smartmeter: sensor.grid_power          # optional (W or kW; negative = feed-in)
  *   entity_wallbox: sensor.wallbox_power           # optional (W or kW)
  *   title: Our Solar System                          # optional
+ *   title_font_size: 16                               # optional, heading font size in px (default 16)
+ *   text_font_size: 14                                # optional, base text font size in px (default 14)
+ *   value_font_size: 17                               # optional, live value (PV/grid/wallbox) font size in px (default 17)
  *   pv_max_watt: 10000                                # optional, your system's peak power in W (default 10000)
+ *   threshold_night_pct: 0.1                           # optional, % of pv_max_watt (default 0.1)
+ *   threshold_sad_pct: 5                                # optional, % of pv_max_watt (default 5)
+ *   threshold_awake_pct: 30                             # optional, % of pv_max_watt (default 30)
+ *   threshold_happy_pct: 65                             # optional, % of pv_max_watt (default 65)
  */
 
 // ── Simple i18n helper (falls back to English) ─────────────────────────
@@ -55,7 +62,18 @@ const I18N = {
     editorTitleHint: 'Optional — default: {title}',
     editorPvMax: 'System peak power (W)',
     editorPvMaxHint: 'Used to scale the character\u2019s mood (sleepy → laughing). Set this to your system\u2019s actual peak power.',
-    moodTableTitle: 'Mood thresholds at this peak power',
+    moodTableTitle: 'Mood thresholds (% of peak power)',
+    editorThresholdNight: 'Night threshold (%)',
+    editorThresholdSad: 'Sad cloud threshold (%)',
+    editorThresholdAwake: 'Small sun threshold (%)',
+    editorThresholdHappy: 'Medium/large sun threshold (%)',
+    editorThresholdHint: 'Each value must be larger than the previous one. Percentage of "System peak power" at which the next mood stage begins.',
+    editorTitleFontSize: 'Heading font size',
+    editorTitleFontSizeHint: 'Default: 16px',
+    editorTextFontSize: 'Text font size',
+    editorTextFontSizeHint: 'Base size for labels, status message, and banner text — default: 14px',
+    editorValueFontSize: 'Live value font size',
+    editorValueFontSizeHint: 'Size of the PV/grid/wallbox numbers — default: 17px',
     moodNight: '🌙 Night (sleeping)',
     moodCloud: '🌧️ Sad cloud',
     moodSunSmall: '☀️ Small sun (awake)',
@@ -97,7 +115,18 @@ const I18N = {
     editorTitleHint: 'Optional — Standard: {title}',
     editorPvMax: 'Anlagen-Spitzenleistung (W)',
     editorPvMaxHint: 'Bestimmt die Stimmungsskala des Charakters (verschlafen → lachend). Auf die tatsächliche Spitzenleistung deiner Anlage einstellen.',
-    moodTableTitle: 'Stimmungs-Schwellwerte bei dieser Spitzenleistung',
+    moodTableTitle: 'Stimmungs-Schwellwerte (% der Spitzenleistung)',
+    editorThresholdNight: 'Schwelle Nacht (%)',
+    editorThresholdSad: 'Schwelle traurige Wolke (%)',
+    editorThresholdAwake: 'Schwelle kleine Sonne (%)',
+    editorThresholdHappy: 'Schwelle mittlere/große Sonne (%)',
+    editorThresholdHint: 'Jeder Wert muss größer sein als der vorherige. Prozentsatz der "Anlagen-Spitzenleistung", ab dem die nächste Stimmungsstufe beginnt.',
+    editorTitleFontSize: 'Schriftgröße Überschrift',
+    editorTitleFontSizeHint: 'Standard: 16px',
+    editorTextFontSize: 'Schriftgröße Text',
+    editorTextFontSizeHint: 'Basisgröße für Beschriftungen, Statusmeldung und Banner-Text — Standard: 14px',
+    editorValueFontSize: 'Schriftgröße Live-Werte',
+    editorValueFontSizeHint: 'Größe der PV-/Netz-/Wallbox-Zahlen — Standard: 17px',
     moodNight: '🌙 Nacht (schläft)',
     moodCloud: '🌧️ Traurige Wolke',
     moodSunSmall: '☀️ Kleine Sonne (wach)',
@@ -127,11 +156,15 @@ function t(hass, key, vars) {
 // Mood thresholds as a fraction of pv_max_watt — shared by the card's
 // _calcState() and the editor's live threshold preview, so they can never
 // drift apart.
-const MOOD_THRESHOLDS = {
-  night: 0.001,  // below this fraction → night (sleeping sun)
-  sad:   0.05,   // below this fraction → sad cloud
-  awake: 0.30,   // below this fraction → awake sun (small)
-  happy: 0.65,   // below this fraction → happy sun (medium); at/above → laughing sun (large)
+// Default mood thresholds as a PERCENTAGE of pv_max_watt (0-100). Can be
+// overridden per-card via config (threshold_night_pct etc.) — see
+// setConfig(). Shared default source for both the card's _calcState()
+// fallback and the editor's placeholder values.
+const MOOD_THRESHOLDS_DEFAULT = {
+  night: 0.1,   // below this % → night (sleeping sun)
+  sad:   5,     // below this % → sad cloud
+  awake: 30,    // below this % → awake sun (small)
+  happy: 65,    // below this % → happy sun (medium); at/above → laughing sun (large)
 };
 
 // ── Main card ────────────────────────────────────────────────────────────
@@ -142,6 +175,8 @@ class LutarymPvMoodCard extends HTMLElement {
     this.attachShadow({ mode: 'open' });
     this._blinkTimer = null;
     this._state = 'night';
+    this._width = 0;
+    this._height = 0;
   }
 
   setConfig(config) {
@@ -152,14 +187,66 @@ class LutarymPvMoodCard extends HTMLElement {
       entity_wallbox:    config.entity_wallbox || null,
       title:             config.title || null, // null = use the default title (language-dependent)
       pv_max_watt:       config.pv_max_watt || 10000,
+      threshold_night_pct: config.threshold_night_pct ?? MOOD_THRESHOLDS_DEFAULT.night,
+      threshold_sad_pct:   config.threshold_sad_pct   ?? MOOD_THRESHOLDS_DEFAULT.sad,
+      threshold_awake_pct: config.threshold_awake_pct ?? MOOD_THRESHOLDS_DEFAULT.awake,
+      threshold_happy_pct: config.threshold_happy_pct ?? MOOD_THRESHOLDS_DEFAULT.happy,
+      titleFontSize: Number(config.title_font_size) || 16,
+      textFontSize:  Number(config.text_font_size)  || 14,
+      valueFontSize: Number(config.value_font_size) || 17,
     };
     this._buildDOM();
     this._startBlink();
   }
 
   set hass(hass) { this._hass = hass; this._update(); }
-  connectedCallback()    { this._startBlink(); }
-  disconnectedCallback() { if (this._blinkTimer) clearInterval(this._blinkTimer); }
+  connectedCallback() {
+    this._startBlink();
+    this._ro = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        const w = entry.contentRect.width;
+        const h = entry.contentRect.height;
+        if (Math.abs(w - this._width) > 4 || Math.abs(h - this._height) > 4) {
+          this._width  = w;
+          this._height = h;
+          this._applyResponsiveSizing();
+        }
+      }
+    });
+    this._ro.observe(this);
+  }
+  disconnectedCallback() {
+    if (this._blinkTimer) clearInterval(this._blinkTimer);
+    this._ro?.disconnect();
+  }
+
+  // Scales the sun/cloud character and the sun-column width to the
+  // actually available card width — without rebuilding the DOM (which
+  // would restart all running SVG animations). Called on every resize.
+  _applyResponsiveSizing() {
+    const charWrap = this.shadowRoot.getElementById('char-wrap');
+    const svg = this.shadowRoot.querySelector('.char-svg');
+    const layout = this.shadowRoot.querySelector('.layout');
+    if (!charWrap || !svg || !layout) return;
+
+    const w = this._width || 380;
+    // Character scales with card width, clamped to sensible bounds.
+    const charW = Math.max(90, Math.min(196, Math.round(w * 0.42)));
+    const charH = Math.round(charW * (220 / 196));
+
+    charWrap.style.width  = charW + 'px';
+    charWrap.style.height = charH + 'px';
+    svg.setAttribute('width', charW);
+    svg.setAttribute('height', Math.round(charW * (210 / 196)));
+
+    const colW = Math.max(90, Math.min(200, charW + 14));
+    layout.style.gridTemplateColumns = `${colW}px 1fr`;
+
+    // Below this width, stack the character above the info column instead
+    // of side-by-side, so text never gets squeezed unreadably narrow.
+    layout.style.gridTemplateColumns = w < 260 ? '1fr' : `${colW}px 1fr`;
+    layout.style.justifyItems = w < 260 ? 'center' : 'stretch';
+  }
 
   static getConfigElement() {
     return document.createElement('lutarym-pv-mood-card-editor');
@@ -172,6 +259,12 @@ class LutarymPvMoodCard extends HTMLElement {
   }
 
   getCardSize() { return 4; }
+
+  // For the newer "Sections" dashboards: allow the user to resize the
+  // card's grid area; content scales to fit via _applyResponsiveSizing().
+  getGridOptions() {
+    return { columns: 12, rows: 4, min_rows: 3, min_columns: 4 };
+  }
 
   _val(id) {
     if (!id || !this._hass) return null;
@@ -192,20 +285,31 @@ class LutarymPvMoodCard extends HTMLElement {
   }
   _calcState(pvW) {
     if (!pvW || isNaN(pvW)) return 'night';
-    const pct = pvW / this._config.pv_max_watt;
-    if (pct < MOOD_THRESHOLDS.night) return 'night';
-    if (pct < MOOD_THRESHOLDS.sad)   return 'sad';
-    if (pct < MOOD_THRESHOLDS.awake) return 'awake';
-    if (pct < MOOD_THRESHOLDS.happy) return 'happy';
+    const pct = (pvW / this._config.pv_max_watt) * 100;
+    if (pct < this._config.threshold_night_pct) return 'night';
+    if (pct < this._config.threshold_sad_pct)   return 'sad';
+    if (pct < this._config.threshold_awake_pct) return 'awake';
+    if (pct < this._config.threshold_happy_pct) return 'happy';
     return 'laughing';
   }
 
   _buildDOM() {
+    const titleFontSize = this._config.titleFontSize;
+    const textFontSize  = this._config.textFontSize;
+    const valueFontSize = this._config.valueFontSize;
     this.shadowRoot.innerHTML = `
 <style>
-  :host { display: block; font-family:'Segoe UI',Roboto,sans-serif; }
+  :host { display: block; width: 100%; height: 100%; box-sizing: border-box; font-family:'Segoe UI',Roboto,sans-serif; }
+  ha-card { width: 100%; height: 100%; box-sizing: border-box; display: flex; }
 
   .card {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    font-size: ${textFontSize}px;
     border-radius: 22px;
     padding: 20px 18px 16px;
     overflow: hidden;
@@ -231,7 +335,7 @@ class LutarymPvMoodCard extends HTMLElement {
 
   .layout {
     display: grid;
-    grid-template-columns: 200px 1fr;
+    grid-template-columns: minmax(110px, 200px) 1fr;
     gap: 18px;
     align-items: center;
   }
@@ -277,12 +381,12 @@ class LutarymPvMoodCard extends HTMLElement {
   .info-col { display:flex; flex-direction:column; gap:10px; min-width:0; }
 
   .title {
-    font-size:1rem; font-weight:800;
+    font-size:${titleFontSize}px; font-weight:800;
     letter-spacing:0.08em; text-transform:uppercase;
     color:#e07800; line-height:1.2;
   }
   .status-msg {
-    font-size:0.88rem; font-weight:700;
+    font-size:0.88em; font-weight:700;
     letter-spacing:0.01em; line-height:1.4;
     transition: color 1.5s ease;
   }
@@ -297,15 +401,15 @@ class LutarymPvMoodCard extends HTMLElement {
   .card.state-happy   .stat,
   .card.state-laughing .stat { background:#fff8e0; border-color:#ffe08a; }
 
-  .stat .icon { font-size:1.4rem; line-height:1; }
-  .stat .lbl  { font-size:0.6rem;  color:#888; margin:3px 0 2px; letter-spacing:0.06em; text-transform:uppercase; }
-  .stat .val  { font-size:1.05rem; font-weight:800; }
-  .stat .sub  { font-size:0.62rem; color:#999; margin-top:2px; line-height:1.3; }
+  .stat .icon { font-size:1.4em; line-height:1; }
+  .stat .lbl  { font-size:0.6em;  color:#888; margin:3px 0 2px; letter-spacing:0.06em; text-transform:uppercase; }
+  .stat .val  { font-size:${valueFontSize}px; font-weight:800; }
+  .stat .sub  { font-size:0.62em; color:#999; margin-top:2px; line-height:1.3; }
 
   .c-sun  { color:#d4860a; } .c-grid { color:#28a745; }
   .c-draw { color:#d4700a; } .c-wb   { color:#c0460a; }
   .c-dim  { color:#aaa;    }
-  .ts { font-size:0.58rem; color:#bbb; }
+  .ts { font-size:0.58em; color:#bbb; }
 
   .autarky-banner {
     display: flex;
@@ -313,7 +417,7 @@ class LutarymPvMoodCard extends HTMLElement {
     gap: 8px;
     border-radius: 12px;
     padding: 8px 12px;
-    font-size: 0.78rem;
+    font-size: 0.78em;
     font-weight: 700;
     transition: background 1s ease, border-color 1s ease, color 1s ease;
   }
@@ -329,14 +433,14 @@ class LutarymPvMoodCard extends HTMLElement {
     background: linear-gradient(135deg, #f0f2f8 0%, #e4e8f2 100%);
     border: 1px solid #c0c8d8; color: #6a7488;
   }
-  .autarky-banner .ab-icon { font-size: 1.1rem; }
+  .autarky-banner .ab-icon { font-size: 1.1em; }
 </style>
 
 <ha-card>
 <div class="card" id="main-card">
   <div class="layout">
     <div class="sun-col">
-      <div class="char-wrap">
+      <div class="char-wrap" id="char-wrap">
         <div class="sun-glow" id="glow"></div>
         <div class="particles" id="particles"></div>
 
@@ -624,6 +728,7 @@ class LutarymPvMoodCard extends HTMLElement {
 </ha-card>`;
     this._buildParticles();
     this._renderStaticLabels();
+    this._applyResponsiveSizing();
   }
 
   // Text that only depends on config/language, not on fetched hass data
@@ -928,12 +1033,13 @@ class LutarymPvMoodCardEditor extends HTMLElement {
     return wrap;
   }
 
-  _numberRow(label, field, value, placeholder, hintText) {
+  _numberRow(label, field, value, placeholder, hintText, step) {
     const wrap = document.createElement('div');
     wrap.className = 'row';
     wrap.innerHTML = `<label>${label}</label>`;
     const input = document.createElement('input');
     input.type = 'number';
+    if (step != null) input.step = step;
     if (value != null) input.value = value;
     if (placeholder != null) input.placeholder = String(placeholder);
     input.addEventListener('change', ev => this._onChange(field, ev.target.value, true));
@@ -963,6 +1069,13 @@ class LutarymPvMoodCardEditor extends HTMLElement {
     return wrap;
   }
 
+  _sideBySide(...rows) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row-pair';
+    rows.forEach(row => wrap.appendChild(row));
+    return wrap;
+  }
+
   _render() {
     if (!this._config) return;
     const cfg = this._config;
@@ -985,6 +1098,8 @@ class LutarymPvMoodCardEditor extends HTMLElement {
         .mood-table-grid td { padding: 3px 0; }
         .mood-label { color: var(--primary-text-color); white-space: nowrap; }
         .mood-range { color: var(--secondary-text-color); text-align: right; font-variant-numeric: tabular-nums; }
+        .row-pair { display: flex; gap: 16px; }
+        .row-pair > .row { flex: 1; min-width: 0; }
       </style>
       <div class="form"></div>
     `;
@@ -995,26 +1110,60 @@ class LutarymPvMoodCardEditor extends HTMLElement {
     form.appendChild(this._entityRow(t(hass, 'editorEntityWallbox'), 'entity_wallbox', cfg.entity_wallbox));
     form.appendChild(this._textRow(t(hass, 'editorTitle'), 'title', cfg.title, t(hass, 'defaultTitle')));
 
-    const pvMaxRow = this._numberRow(t(hass, 'editorPvMax'), 'pv_max_watt', cfg.pv_max_watt, 10000, t(hass, 'editorPvMaxHint'));
-    form.appendChild(pvMaxRow);
+    form.appendChild(this._sideBySide(
+      this._numberRow(t(hass, 'editorTitleFontSize'), 'title_font_size', cfg.title_font_size, 16, t(hass, 'editorTitleFontSizeHint'), '1'),
+      this._numberRow(t(hass, 'editorTextFontSize'), 'text_font_size', cfg.text_font_size, 14, t(hass, 'editorTextFontSizeHint'), '1'),
+      this._numberRow(t(hass, 'editorValueFontSize'), 'value_font_size', cfg.value_font_size, 17, t(hass, 'editorValueFontSizeHint'), '1'),
+    ));
+    form.appendChild(this._numberRow(t(hass, 'editorPvMax'), 'pv_max_watt', cfg.pv_max_watt, 10000, t(hass, 'editorPvMaxHint')));
+
+    const nightRow = this._numberRow(t(hass, 'editorThresholdNight'), 'threshold_night_pct', cfg.threshold_night_pct ?? MOOD_THRESHOLDS_DEFAULT.night, MOOD_THRESHOLDS_DEFAULT.night, null, '0.01');
+    const sadRow   = this._numberRow(t(hass, 'editorThresholdSad'), 'threshold_sad_pct', cfg.threshold_sad_pct ?? MOOD_THRESHOLDS_DEFAULT.sad, MOOD_THRESHOLDS_DEFAULT.sad, null, '0.1');
+    const awakeRow = this._numberRow(t(hass, 'editorThresholdAwake'), 'threshold_awake_pct', cfg.threshold_awake_pct ?? MOOD_THRESHOLDS_DEFAULT.awake, MOOD_THRESHOLDS_DEFAULT.awake, null, '0.1');
+    const happyRow = this._numberRow(t(hass, 'editorThresholdHappy'), 'threshold_happy_pct', cfg.threshold_happy_pct ?? MOOD_THRESHOLDS_DEFAULT.happy, MOOD_THRESHOLDS_DEFAULT.happy, null, '0.1');
+    form.appendChild(this._sideBySide(nightRow, sadRow));
+    form.appendChild(this._sideBySide(awakeRow, happyRow));
+    {
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent = t(hass, 'editorThresholdHint');
+      form.appendChild(hint);
+    }
 
     const moodTable = document.createElement('div');
     moodTable.className = 'mood-table';
-    this._renderMoodTable(moodTable, hass);
     form.appendChild(moodTable);
+
+    const thresholdInputs = {
+      night: nightRow.querySelector('input'),
+      sad:   sadRow.querySelector('input'),
+      awake: awakeRow.querySelector('input'),
+      happy: happyRow.querySelector('input'),
+    };
+    const renderTable = () => {
+      const values = {
+        night: Number(thresholdInputs.night.value) || MOOD_THRESHOLDS_DEFAULT.night,
+        sad:   Number(thresholdInputs.sad.value)   || MOOD_THRESHOLDS_DEFAULT.sad,
+        awake: Number(thresholdInputs.awake.value) || MOOD_THRESHOLDS_DEFAULT.awake,
+        happy: Number(thresholdInputs.happy.value) || MOOD_THRESHOLDS_DEFAULT.happy,
+      };
+      this._renderMoodTable(moodTable, hass, values);
+    };
+    Object.values(thresholdInputs).forEach(input => input.addEventListener('input', renderTable));
+    renderTable();
   }
 
-  // Static preview: at which percentage of pv_max_watt each mood
-  // animation kicks in. Percentage-based rather than translated into
-  // W/kW so it stays valid regardless of the entered peak power.
-  _renderMoodTable(container, hass) {
-    const pct = v => (v * 100).toString().replace('.', lutarymLang(hass) === 'de' ? ',' : '.') + ' %';
+  // Preview: at which percentage of pv_max_watt each mood animation
+  // kicks in, based on the (possibly overridden) threshold values.
+  _renderMoodTable(container, hass, values) {
+    const isDe = lutarymLang(hass) === 'de';
+    const pct = v => v.toString().replace('.', isDe ? ',' : '.') + ' %';
     const rows = [
-      [t(hass, 'moodNight'),     t(hass, 'moodRangeUpTo', { value: pct(MOOD_THRESHOLDS.night) })],
-      [t(hass, 'moodCloud'),     t(hass, 'moodRangeBetween', { min: pct(MOOD_THRESHOLDS.night), max: pct(MOOD_THRESHOLDS.sad) })],
-      [t(hass, 'moodSunSmall'),  t(hass, 'moodRangeBetween', { min: pct(MOOD_THRESHOLDS.sad), max: pct(MOOD_THRESHOLDS.awake) })],
-      [t(hass, 'moodSunMedium'), t(hass, 'moodRangeBetween', { min: pct(MOOD_THRESHOLDS.awake), max: pct(MOOD_THRESHOLDS.happy) })],
-      [t(hass, 'moodSunLarge'),  t(hass, 'moodRangeFrom', { value: pct(MOOD_THRESHOLDS.happy) })],
+      [t(hass, 'moodNight'),     t(hass, 'moodRangeUpTo', { value: pct(values.night) })],
+      [t(hass, 'moodCloud'),     t(hass, 'moodRangeBetween', { min: pct(values.night), max: pct(values.sad) })],
+      [t(hass, 'moodSunSmall'),  t(hass, 'moodRangeBetween', { min: pct(values.sad), max: pct(values.awake) })],
+      [t(hass, 'moodSunMedium'), t(hass, 'moodRangeBetween', { min: pct(values.awake), max: pct(values.happy) })],
+      [t(hass, 'moodSunLarge'),  t(hass, 'moodRangeFrom', { value: pct(values.happy) })],
     ];
     container.innerHTML = `
       <div class="mood-table-title">${t(hass, 'moodTableTitle')}</div>
