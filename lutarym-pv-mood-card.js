@@ -5,7 +5,9 @@
  * Shows an animated sun/cloud character whose mood reflects current solar
  * production (sleeping at night, sad under a cloud with little sun, awake,
  * happy, or laughing at high output), plus live stats for solar power,
- * grid feed-in/draw, an optional wallbox, and a self-sufficiency banner.
+ * grid feed-in/draw, wallbox, and battery, and a self-sufficiency banner.
+ * All four entities are optional — the corresponding stat block is hidden
+ * automatically when its entity isn't configured.
  *
  * INSTALLATION
  *   1. Copy the file to /config/www/lutarym-pv-mood-card.js
@@ -16,9 +18,10 @@
  *
  * CONFIGURATION
  *   type: custom:lutarym-pv-mood-card
- *   entity_pv: sensor.pv_total                  # REQUIRED (W or kW)
+ *   entity_pv: sensor.pv_total                  # optional (W or kW)
  *   entity_smartmeter: sensor.grid_power          # optional (W or kW; negative = feed-in)
  *   entity_wallbox: sensor.wallbox_power           # optional (W or kW)
+ *   entity_battery: sensor.battery_soc              # optional (% state of charge, or W power flow)
  *   title: Our Solar System                          # optional
  *   title_font_size: 16                               # optional, heading font size in px (default 16)
  *   text_font_size: 14                                # optional, base text font size in px (default 14)
@@ -40,6 +43,11 @@ const I18N = {
     wallboxLabel: 'Wallbox',
     wallboxCharging: 'Car charging',
     wallboxNotCharging: 'Not charging',
+    batteryLabel: 'Battery',
+    batterySocSub: 'State of charge',
+    batteryCharging: 'Charging',
+    batteryDischarging: 'Discharging',
+    batteryIdle: 'Idle',
     gridFeedInLabel: 'Feed-in',
     gridFeedInSub: 'Surplus to the grid',
     gridDrawLabel: 'Grid draw',
@@ -49,9 +57,10 @@ const I18N = {
     autarkyNone: 'No solar power right now — power is being drawn from the grid.',
     autarkyFull: 'Fully self-sufficient right now — no grid draw.',
     autarkyPartial: '{pct}% of current demand is covered by solar power.',
-    editorEntityPv: 'PV power entity (required)',
+    editorEntityPv: 'PV power entity (optional)',
     editorEntitySmartmeter: 'Smart meter entity (optional, negative = feed-in)',
     editorEntityWallbox: 'Wallbox power entity (optional)',
+    editorEntityBattery: 'Battery entity (optional, % or W)',
     editorTitle: 'Title',
     editorTitleHint: 'Optional — default: {title}',
     editorPvMax: 'System peak power (W)',
@@ -78,7 +87,6 @@ const I18N = {
     moodRangeFrom: '{value} and above',
     cardName: 'PV Mood by Lutarym',
     cardDescription: 'Animated sun/cloud character whose mood reflects solar production, plus live stats for PV, grid, wallbox, and self-sufficiency.',
-    entityPvMissing: '"entity_pv" is required.',
   },
   de: {
     defaultTitle: 'Unsere Solaranlage',
@@ -87,6 +95,11 @@ const I18N = {
     wallboxLabel: 'Wallbox',
     wallboxCharging: 'Auto lädt',
     wallboxNotCharging: 'Kein Ladevorgang',
+    batteryLabel: 'Batterie',
+    batterySocSub: 'Ladezustand',
+    batteryCharging: 'Lädt',
+    batteryDischarging: 'Entlädt',
+    batteryIdle: 'Inaktiv',
     gridFeedInLabel: 'Einspeisung',
     gridFeedInSub: 'Überschuss ins Netz',
     gridDrawLabel: 'Netzbezug',
@@ -96,9 +109,10 @@ const I18N = {
     autarkyNone: 'Aktuell kein Solarstrom – Strom wird aus dem Netz bezogen.',
     autarkyFull: 'Aktuell autark – kein Strombezug aus dem Netz.',
     autarkyPartial: '{pct}% des Strombedarfs wird gerade durch Solarstrom gedeckt.',
-    editorEntityPv: 'PV-Leistung-Entity (Pflicht)',
+    editorEntityPv: 'PV-Leistung-Entity (optional)',
     editorEntitySmartmeter: 'Smart-Meter-Entity (optional, negativ = Einspeisung)',
     editorEntityWallbox: 'Wallbox-Leistung-Entity (optional)',
+    editorEntityBattery: 'Batterie-Entity (optional, % oder W)',
     editorTitle: 'Titel',
     editorTitleHint: 'Optional — Standard: {title}',
     editorPvMax: 'Anlagen-Spitzenleistung (W)',
@@ -125,7 +139,6 @@ const I18N = {
     moodRangeFrom: 'ab {value}',
     cardName: 'PV Mood by Lutarym',
     cardDescription: 'Animierter Sonne/Wolke-Charakter, dessen Stimmung die Solarproduktion widerspiegelt, plus Live-Werte für PV, Netz, Wallbox und Autarkie.',
-    entityPvMissing: 'Pflichtfeld "entity_pv" fehlt.',
   },
 };
 
@@ -168,11 +181,11 @@ class LutarymPvMoodCard extends HTMLElement {
   }
 
   setConfig(config) {
-    if (!config.entity_pv) throw new Error(t(this._hass, 'entityPvMissing'));
     this._config = {
-      entity_pv:         config.entity_pv,
+      entity_pv:         config.entity_pv || null,
       entity_smartmeter: config.entity_smartmeter || null,
       entity_wallbox:    config.entity_wallbox || null,
+      entity_battery:    config.entity_battery || null,
       title:             config.title || null, // null = use the default title (language-dependent)
       pv_max_watt:       config.pv_max_watt || 10000,
       threshold_night_pct: config.threshold_night_pct ?? MOOD_THRESHOLDS_DEFAULT.night,
@@ -382,6 +395,7 @@ class LutarymPvMoodCard extends HTMLElement {
     border:1px solid #e0e8ff;
     transition: background 1.5s ease, border-color 1.5s ease;
   }
+  .stat.hidden { display: none; }
   .card.state-happy   .stat,
   .card.state-laughing .stat { background:#fff8e0; border-color:#ffe08a; }
 
@@ -392,6 +406,7 @@ class LutarymPvMoodCard extends HTMLElement {
 
   .c-sun  { color:#d4860a; } .c-grid { color:#28a745; }
   .c-draw { color:#d4700a; } .c-wb   { color:#c0460a; }
+  .c-bat  { color:#7c3aed; }
   .c-dim  { color:#aaa;    }
 
   .autarky-banner {
@@ -679,24 +694,30 @@ class LutarymPvMoodCard extends HTMLElement {
 
     <div class="info-col">
       <div class="title" id="title-el"></div>
-      <div class="stat-row">
-        <div class="stat">
+      <div class="stat-row" id="stat-row">
+        <div class="stat" id="stat-pv">
           <div class="icon">&#x2600;&#xFE0F;</div>
           <div class="lbl" id="lbl-solar">&#x2013;</div>
           <div class="val c-sun" id="s-pv">&#x2013;</div>
           <div class="sub" id="sub-solar">&#x2013;</div>
         </div>
-        <div class="stat">
+        <div class="stat" id="stat-grid">
           <div class="icon" id="g-icon">&#x1F50C;</div>
           <div class="lbl" id="g-lbl">&#x2013;</div>
           <div class="val" id="s-grid">&#x2013;</div>
           <div class="sub" id="g-sub">&#x2013;</div>
         </div>
-        <div class="stat">
+        <div class="stat" id="stat-wallbox">
           <div class="icon">&#x1F697;</div>
           <div class="lbl" id="lbl-wallbox">&#x2013;</div>
           <div class="val c-wb" id="s-wb">&#x2013;</div>
           <div class="sub" id="wb-sub">&#x2013;</div>
+        </div>
+        <div class="stat" id="stat-battery">
+          <div class="icon">&#x1F50B;</div>
+          <div class="lbl" id="lbl-battery">&#x2013;</div>
+          <div class="val c-bat" id="s-battery">&#x2013;</div>
+          <div class="sub" id="bat-sub">&#x2013;</div>
         </div>
       </div>
       <div class="autarky-banner ab-none" id="autarky-banner">
@@ -709,7 +730,29 @@ class LutarymPvMoodCard extends HTMLElement {
 </ha-card>`;
     this._buildParticles();
     this._renderStaticLabels();
+    this._applyStatVisibility();
     this._applyResponsiveSizing();
+  }
+
+  // Shows only the stat blocks for entities that are actually configured,
+  // and adjusts the grid to however many are visible (1-4 columns).
+  _applyStatVisibility() {
+    const map = [
+      ['stat-pv',      this._config.entity_pv],
+      ['stat-grid',    this._config.entity_smartmeter],
+      ['stat-wallbox', this._config.entity_wallbox],
+      ['stat-battery', this._config.entity_battery],
+    ];
+    let visibleCount = 0;
+    map.forEach(([id, entity]) => {
+      const el = this.shadowRoot.getElementById(id);
+      if (!el) return;
+      const visible = !!entity;
+      el.classList.toggle('hidden', !visible);
+      if (visible) visibleCount++;
+    });
+    const row = this.shadowRoot.getElementById('stat-row');
+    if (row) row.style.gridTemplateColumns = `repeat(${Math.max(1, visibleCount)}, 1fr)`;
   }
 
   // Text that only depends on config/language, not on fetched hass data
@@ -719,6 +762,7 @@ class LutarymPvMoodCard extends HTMLElement {
     if (q('lbl-solar')) q('lbl-solar').textContent = t(hass, 'solarNowLabel');
     if (q('sub-solar')) q('sub-solar').textContent = t(hass, 'solarNowSub');
     if (q('lbl-wallbox')) q('lbl-wallbox').textContent = t(hass, 'wallboxLabel');
+    if (q('lbl-battery')) q('lbl-battery').textContent = t(hass, 'batteryLabel');
   }
 
   _buildParticles() {
@@ -892,6 +936,35 @@ class LutarymPvMoodCard extends HTMLElement {
       q('s-grid').className='val c-dim'; q('s-grid').textContent='≈ 0 W';
       q('g-sub').textContent=t(hass, 'gridBalancedSub');
     }
+
+    const bat = this._batteryDisplay();
+    if (q('s-battery')) {
+      if (bat) {
+        q('s-battery').textContent = bat.text;
+        q('bat-sub').textContent = bat.percent
+          ? t(hass, 'batterySocSub')
+          : (bat.watts > 10 ? t(hass, 'batteryCharging') : bat.watts < -10 ? t(hass, 'batteryDischarging') : t(hass, 'batteryIdle'));
+      } else {
+        q('s-battery').textContent = '–';
+        q('bat-sub').textContent = '–';
+      }
+    }
+  }
+
+  // Reads the battery entity and formats it either as a state-of-charge
+  // percentage (unit "%") or, if it's a power sensor instead, the same
+  // way as the other power stats.
+  _batteryDisplay() {
+    const id = this._config.entity_battery;
+    if (!id || !this._hass) return null;
+    const s = this._hass.states[id];
+    if (!s) return null;
+    const num = parseFloat(s.state);
+    if (isNaN(num)) return null;
+    const unit = (s.attributes && s.attributes.unit_of_measurement) || '';
+    if (unit === '%') return { text: Math.round(num) + ' %', percent: true, watts: null };
+    const watts = unit.toLowerCase().startsWith('kw') ? num * 1000 : num;
+    return { text: this._fmt(watts), percent: false, watts };
   }
 
   _updateAutarky(pvW, feedIn, gridDraw) {
@@ -1068,14 +1141,15 @@ class LutarymPvMoodCardEditor extends HTMLElement {
     form.appendChild(this._entityRow(t(hass, 'editorEntityPv'), 'entity_pv', cfg.entity_pv));
     form.appendChild(this._entityRow(t(hass, 'editorEntitySmartmeter'), 'entity_smartmeter', cfg.entity_smartmeter));
     form.appendChild(this._entityRow(t(hass, 'editorEntityWallbox'), 'entity_wallbox', cfg.entity_wallbox));
+    form.appendChild(this._entityRow(t(hass, 'editorEntityBattery'), 'entity_battery', cfg.entity_battery));
     form.appendChild(this._textRow(t(hass, 'editorTitle'), 'title', cfg.title, t(hass, 'defaultTitle')));
 
     form.appendChild(this._sideBySide(
-      this._numberRow(t(hass, 'editorTitleFontSize'), 'title_font_size', cfg.title_font_size, 16, t(hass, 'editorTitleFontSizeHint'), '1'),
-      this._numberRow(t(hass, 'editorTextFontSize'), 'text_font_size', cfg.text_font_size, 14, t(hass, 'editorTextFontSizeHint'), '1'),
-      this._numberRow(t(hass, 'editorValueFontSize'), 'value_font_size', cfg.value_font_size, 17, t(hass, 'editorValueFontSizeHint'), '1'),
+      this._numberRow(t(hass, 'editorTitleFontSize'), 'title_font_size', cfg.title_font_size ?? 16, 16, t(hass, 'editorTitleFontSizeHint'), '1'),
+      this._numberRow(t(hass, 'editorTextFontSize'), 'text_font_size', cfg.text_font_size ?? 14, 14, t(hass, 'editorTextFontSizeHint'), '1'),
+      this._numberRow(t(hass, 'editorValueFontSize'), 'value_font_size', cfg.value_font_size ?? 17, 17, t(hass, 'editorValueFontSizeHint'), '1'),
     ));
-    form.appendChild(this._numberRow(t(hass, 'editorPvMax'), 'pv_max_watt', cfg.pv_max_watt, 10000, t(hass, 'editorPvMaxHint')));
+    form.appendChild(this._numberRow(t(hass, 'editorPvMax'), 'pv_max_watt', cfg.pv_max_watt ?? 10000, 10000, t(hass, 'editorPvMaxHint')));
 
     const nightRow = this._numberRow(t(hass, 'editorThresholdNight'), 'threshold_night_pct', cfg.threshold_night_pct ?? MOOD_THRESHOLDS_DEFAULT.night, MOOD_THRESHOLDS_DEFAULT.night, null, '0.01');
     const sadRow   = this._numberRow(t(hass, 'editorThresholdSad'), 'threshold_sad_pct', cfg.threshold_sad_pct ?? MOOD_THRESHOLDS_DEFAULT.sad, MOOD_THRESHOLDS_DEFAULT.sad, null, '0.1');

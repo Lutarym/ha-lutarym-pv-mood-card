@@ -4,8 +4,10 @@ Lovelace Custom Card for Home Assistant — a playful, animated sun/cloud
 character whose mood reflects your solar production in real time:
 sleeping at night, sad under a cloud when there's barely any sun, awake,
 happy, or laughing at full power. Alongside the character, the card
-shows live stats for solar power, grid feed-in/draw, an optional
-wallbox, and a self-sufficiency banner. The card and its editor are
+shows live stats for solar power, grid feed-in/draw, wallbox, and
+battery, plus a self-sufficiency banner. All four entities are
+optional — the corresponding stat block is hidden automatically
+whenever its entity isn't configured. The card and its editor are
 fully bilingual (German/English), following `hass.language`
 automatically.
 
@@ -49,19 +51,27 @@ visual configuration form directly.
 
 ```yaml
 type: custom:lutarym-pv-mood-card
-entity_pv: sensor.pv_total                  # REQUIRED (W or kW)
+entity_pv: sensor.pv_total                  # optional (W or kW)
 entity_smartmeter: sensor.grid_power          # optional (W or kW; negative = feed-in)
 entity_wallbox: sensor.wallbox_power           # optional (W or kW)
+entity_battery: sensor.battery_soc              # optional (% state of charge, or W power flow)
 title: Our Solar System                          # optional
 title_font_size: 16                               # optional, heading font size in px (default 16)
 text_font_size: 14                                # optional, base text font size in px (default 14)
-value_font_size: 17                               # optional, live value (PV/grid/wallbox) font size in px (default 17)
+value_font_size: 17                               # optional, live value (PV/grid/wallbox/battery) font size in px (default 17)
 pv_max_watt: 10000                                # optional, your system's peak power in W (default 10000)
 threshold_night_pct: 0.1                           # optional, % of pv_max_watt (default 0.1)
 threshold_sad_pct: 5                                # optional, % of pv_max_watt (default 5)
 threshold_awake_pct: 30                             # optional, % of pv_max_watt (default 30)
 threshold_happy_pct: 65                             # optional, % of pv_max_watt (default 65)
 ```
+
+All four stat entities (`entity_pv`, `entity_smartmeter`,
+`entity_wallbox`, `entity_battery`) are optional — leave any of them out
+and the corresponding stat block simply doesn't show, with the
+remaining ones filling the row. `entity_battery` auto-detects its unit:
+a `%` sensor is shown as a state-of-charge percentage, anything else is
+treated as a power sensor (charging/discharging) like the other stats.
 
 ## Sizing
 
