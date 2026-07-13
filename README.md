@@ -13,11 +13,14 @@ automatically.
 
 | State | Trigger (% of `pv_max_watt`) | Character |
 |---|---|---|
-| Night | PV power ≈ 0 | Sleeping sun behind a cloud, moon and stars |
-| Sad | < 5% | Sad cloud, crying |
-| Awake | < 30% | Sun waking up, mild smile |
-| Happy | < 65% | Happy sun, blushing cheeks, glowing |
-| Laughing | ≥ 65% | Laughing sun, full glow, corona rings, solar flares |
+| Night | up to 0.1% | Sleeping sun behind a cloud, moon and stars |
+| Sad | 0.1% – 5% | Sad cloud, crying |
+| Awake | 5% – 30% | Sun waking up, mild smile |
+| Happy | 30% – 65% | Happy sun, blushing cheeks, glowing |
+| Laughing | 65% and above | Laughing sun, full glow, corona rings, solar flares |
+
+The editor shows this table directly under the "System peak power"
+field, so you always have the percentage thresholds at a glance.
 
 ## Installation via HACS
 
