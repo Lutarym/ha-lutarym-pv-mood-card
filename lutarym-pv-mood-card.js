@@ -143,11 +143,116 @@ const I18N = {
     cardName: 'PV Mood by Lutarym',
     cardDescription: 'Animierter Sonne/Wolke-Charakter, dessen Stimmung die Solarproduktion widerspiegelt, plus Live-Werte für PV, Netz, Wallbox und Autarkie.',
   },
+  fr: {
+    defaultTitle: 'Notre installation solaire',
+    solarNowLabel: 'Solaire actuel',
+    solarNowSub: 'Électricité du toit',
+    wallboxLabel: 'Borne',
+    wallboxCharging: 'Voiture en charge',
+    wallboxNotCharging: 'Pas de charge',
+    batteryLabel: 'Batterie',
+    batterySocSub: 'Niveau de charge',
+    batteryCharging: 'En charge',
+    batteryDischarging: 'En décharge',
+    batteryIdle: 'Inactive',
+    gridFeedInLabel: 'Injection',
+    gridFeedInSub: 'Surplus vers le réseau',
+    gridDrawLabel: 'Soutirage',
+    gridDrawSub: 'Depuis le réseau',
+    gridBalancedLabel: 'Réseau',
+    gridBalancedSub: 'Équilibré',
+    autarkyNone: 'Pas d’électricité solaire pour le moment : le courant vient du réseau.',
+    autarkyFull: 'Actuellement autonome : aucun soutirage du réseau.',
+    autarkyPartial: '{pct} % des besoins actuels sont couverts par le solaire.',
+    editorEntityPv: 'Entité puissance PV (facultatif)',
+    editorEntitySmartmeter: 'Entité compteur intelligent (facultatif, négatif = injection)',
+    editorEntityWallbox: 'Entité puissance de la borne (facultatif)',
+    editorEntityBattery: 'Entité batterie (facultatif, % ou W)',
+    editorTitle: 'Titre',
+    editorTitleHint: 'Facultatif, par défaut : {title}',
+    editorPvMax: 'Puissance crête de l’installation (W)',
+    editorPvMaxHint: 'Détermine l’échelle d’humeur du personnage (endormi → riant). À régler sur la puissance crête réelle de votre installation.',
+    moodTableTitle: 'Seuils d’humeur (% de la puissance crête)',
+    editorThresholdNight: 'Seuil nuit (%)',
+    editorThresholdSad: 'Seuil nuage triste (%)',
+    editorThresholdAwake: 'Seuil petit soleil (%)',
+    editorThresholdHappy: 'Seuil soleil moyen/grand (%)',
+    editorThresholdHint: 'Chaque valeur doit être supérieure à la précédente. Pourcentage de la « Puissance crête de l’installation » à partir duquel commence l’humeur suivante.',
+    editorTitleFontSize: 'Taille du titre',
+    editorTitleFontSizeHint: 'Par défaut : 16px',
+    editorTextFontSize: 'Taille du texte',
+    editorTextFontSizeHint: 'Taille de base des libellés, du message d’état et du bandeau, par défaut : 14px',
+    editorValueFontSize: 'Taille des valeurs en direct',
+    editorValueFontSizeHint: 'Taille des chiffres PV/réseau/borne, par défaut : 17px',
+    moodNight: '🌙 Nuit (endormi)',
+    moodCloud: '🌧️ Nuage triste',
+    moodSunSmall: '☀️ Petit soleil (éveillé)',
+    moodSunMedium: '😄 Soleil moyen (heureux)',
+    moodSunLarge: '🎉 Grand soleil (riant)',
+    moodRangeUpTo: 'jusqu’à {value}',
+    moodRangeBetween: '{min} – {max}',
+    moodRangeFrom: 'à partir de {value}',
+    cardName: 'PV Mood by Lutarym',
+    cardDescription: 'Personnage soleil/nuage animé dont l’humeur reflète la production solaire, avec valeurs en direct pour PV, réseau, borne et autonomie.',
+  },
+  ja: {
+    defaultTitle: 'わが家の太陽光発電',
+    solarNowLabel: '現在の発電',
+    solarNowSub: '屋根からの電力',
+    wallboxLabel: '充電器',
+    wallboxCharging: '車を充電中',
+    wallboxNotCharging: '充電していません',
+    batteryLabel: '蓄電池',
+    batterySocSub: '残量',
+    batteryCharging: '充電中',
+    batteryDischarging: '放電中',
+    batteryIdle: '待機中',
+    gridFeedInLabel: '売電',
+    gridFeedInSub: '余剰を系統へ',
+    gridDrawLabel: '買電',
+    gridDrawSub: '電力会社から',
+    gridBalancedLabel: '系統',
+    gridBalancedSub: '均衡',
+    autarkyNone: '現在は太陽光発電がなく、系統から電力を買っています。',
+    autarkyFull: '現在は完全自給中です。系統からの買電はありません。',
+    autarkyPartial: '現在の電力需要の{pct}%を太陽光でまかなっています。',
+    editorEntityPv: 'PV電力のエンティティ(任意)',
+    editorEntitySmartmeter: 'スマートメーターのエンティティ(任意、負の値 = 売電)',
+    editorEntityWallbox: '充電器電力のエンティティ(任意)',
+    editorEntityBattery: '蓄電池のエンティティ(任意、%またはW)',
+    editorTitle: 'タイトル',
+    editorTitleHint: '任意、既定値: {title}',
+    editorPvMax: 'システムの最大出力(W)',
+    editorPvMaxHint: 'キャラクターの気分(眠い → 大笑い)の基準になります。実際のシステムの最大出力を設定してください。',
+    moodTableTitle: '気分のしきい値(最大出力に対する%)',
+    editorThresholdNight: '夜のしきい値(%)',
+    editorThresholdSad: '悲しい雲のしきい値(%)',
+    editorThresholdAwake: '小さな太陽のしきい値(%)',
+    editorThresholdHappy: '中/大の太陽のしきい値(%)',
+    editorThresholdHint: '各値は前の値より大きくする必要があります。次の気分に切り替わる「システムの最大出力」に対する割合です。',
+    editorTitleFontSize: '見出しの文字サイズ',
+    editorTitleFontSizeHint: '既定値: 16px',
+    editorTextFontSize: 'テキストの文字サイズ',
+    editorTextFontSizeHint: 'ラベル、状態メッセージ、バナーの基本サイズ。既定値: 14px',
+    editorValueFontSize: 'ライブ値の文字サイズ',
+    editorValueFontSizeHint: 'PV/系統/充電器の数値のサイズ。既定値: 17px',
+    moodNight: '🌙 夜(睡眠中)',
+    moodCloud: '🌧️ 悲しい雲',
+    moodSunSmall: '☀️ 小さな太陽(目覚め)',
+    moodSunMedium: '😄 中くらいの太陽(ごきげん)',
+    moodSunLarge: '🎉 大きな太陽(大笑い)',
+    moodRangeUpTo: '{value}まで',
+    moodRangeBetween: '{min} – {max}',
+    moodRangeFrom: '{value}以上',
+    cardName: 'PV Mood by Lutarym',
+    cardDescription: '太陽光の発電量に応じて気分が変わる太陽/雲のアニメーションキャラクター。PV、系統、充電器、自給率のライブ値も表示します。',
+  },
 };
 
 function lutarymLang(hass) {
   const raw = (hass && hass.language) || (typeof navigator !== 'undefined' ? navigator.language : 'en') || 'en';
-  return raw.toLowerCase().startsWith('de') ? 'de' : 'en';
+  const short = raw.toLowerCase().slice(0, 2);
+  return I18N[short] ? short : 'en';
 }
 
 function t(hass, key, vars) {
@@ -1035,7 +1140,9 @@ class LutarymPvMoodCardEditor extends HTMLElement {
   }
 
   set hass(hass) {
+    const lang = lutarymLang(this._hass);
     this._hass = hass;
+    if (lutarymLang(hass) !== lang) this._render();
     this.querySelectorAll('ha-selector').forEach(sel => { sel.hass = hass; });
   }
 
@@ -1244,8 +1351,8 @@ class LutarymPvMoodCardEditor extends HTMLElement {
   // Preview: at which percentage of pv_max_watt each mood animation
   // kicks in, based on the (possibly overridden) threshold values.
   _renderMoodTable(container, hass, values) {
-    const isDe = lutarymLang(hass) === 'de';
-    const pct = v => v.toString().replace('.', isDe ? ',' : '.') + ' %';
+    const comma = ['de', 'fr'].includes(lutarymLang(hass)); // Dezimalkomma
+    const pct = v => v.toString().replace('.', comma ? ',' : '.') + ' %';
     const rows = [
       [t(hass, 'moodNight'),     t(hass, 'moodRangeUpTo', { value: pct(values.night) })],
       [t(hass, 'moodCloud'),     t(hass, 'moodRangeBetween', { min: pct(values.night), max: pct(values.sad) })],
@@ -1270,6 +1377,6 @@ window.customCards = window.customCards || [];
 window.customCards.push({
   type: 'lutarym-pv-mood-card',
   name: 'PV Mood by Lutarym',
-  description: 'Animated sun/cloud character whose mood reflects solar production, plus live stats for PV, grid, wallbox, and self-sufficiency.',
+  get description() { return t(document.querySelector('home-assistant')?.hass, 'cardDescription'); },
   preview: true,
 });
