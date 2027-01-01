@@ -1,5 +1,7 @@
 # PV Mood by Lutarym
 
+**English** · [Deutsch](README.de.md) · [Français](README.fr.md) · [日本語](README.ja.md)
+
 ![Preview with sample data](docs/preview.png)
 
 Lovelace Custom Card for Home Assistant — a playful, animated sun/cloud
@@ -10,8 +12,8 @@ shows live stats for solar power, grid feed-in/draw, wallbox, and
 battery, plus a self-sufficiency banner. All four entities are
 optional — the corresponding stat block is hidden automatically
 whenever its entity isn't configured. The card and its editor are
-fully bilingual (German/English), following `hass.language`
-automatically.
+available in German, English, French and Japanese, following
+`hass.language` automatically.
 
 ## Mood stages
 
