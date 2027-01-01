@@ -1,5 +1,7 @@
 # PV Mood by Lutarym
 
+![Preview with sample data](docs/preview.png)
+
 Lovelace Custom Card for Home Assistant — a playful, animated sun/cloud
 character whose mood reflects your solar production in real time:
 sleeping at night, sad under a cloud when there's barely any sun, awake,
