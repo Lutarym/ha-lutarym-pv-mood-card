@@ -33,6 +33,9 @@
  *   threshold_happy_pct: 65                             # optional, % of pv_max_watt (default 65)
  */
 
+const CARD_VERSION = '1.0.1';
+console.info(`PV Mood by Lutarym v${CARD_VERSION}`);
+
 // ── Simple i18n helper (falls back to English) ─────────────────────────
 
 const I18N = {
